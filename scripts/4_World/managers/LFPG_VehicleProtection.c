@@ -1,12 +1,12 @@
 // ============================================================================
 // LFPG_VehicleProtection.c - 4_World/managers
-// Vehicle protection under group flags (config v6). Server only.
+// Vehicle protection under group flags (config v7). Server only.
 //
 // Each group keeps the keys of the vehicles inside its build radius, in the
-// order they entered it. While the group flag is raised, the first N vehicles
-// found in the world (N from the flag tier) keep at least m_VehicleLifetime
-// seconds of lifetime and show the persistence icon. Other vehicles keep
-// their own lifetime.
+// order they entered it. While the group flag is raised, the vehicles that fit
+// in m_VehicleSlotsPerGroup slots (a motorbike costs m_MotorbikeSlotWeight, any
+// other vehicle 1.0) keep the lifetime of the flag tier duration and show the
+// persistence icon. Other vehicles keep their own lifetime.
 //
 // A key is the persistent id "b1:b2:b3:b4", read from the live vehicle when a
 // scan finds it. Keys are never resolved while saving.
@@ -38,6 +38,8 @@ class LFPG_VehicleProtection
     static const int MAX_MISSES = 3;
     // Entries dropped while loading that are named in the log; the rest are counted.
     static const int DROP_LOG_LIMIT = 20;
+    // Float slack of the slot budget: a motorbike weight is not exact in binary.
+    static const float SLOT_EPSILON = 0.001;
 
     // groupID -> vehicle keys in order of arrival. Saved to vehicles.json.
     protected ref map<string, ref array<string>> m_Queues;
@@ -49,14 +51,23 @@ class LFPG_VehicleProtection
     protected ref map<string, int> m_Misses;
     // key -> a lifetime below the protected floor was already logged. Runtime only.
     protected ref map<string, bool> m_FloorLogged;
-    // groupID -> flag position at the last exit pass. A flag moved by admin tools
-    // does not cut the vehicles left outside its zone: they did not move (D5).
+    // key -> protected lifetime handed out by the last protection pass. Runtime only.
+    protected ref map<string, float> m_Targets;
+    // key -> the key was in the queue read from vehicles.json at this boot.
+    // Only these keys can be deleted by the boot cleanup. Runtime only.
+    protected ref map<string, bool> m_LoadedKeys;
+    // groupID -> flag position at the last exit pass. Runtime only, logged when it moves.
     protected ref map<string, vector> m_LastCenter;
 
     protected bool m_Loaded;
     // A newer vehicles file exists, or the final cannot be opened: queues live in
     // memory and nothing is written this session.
     protected bool m_ReadOnly;
+    // vehicles.json was read cleanly at boot: the boot vehicle cleanup may run.
+    protected bool m_LoadClean;
+    // The boot cleanup window is over (first vehicle tick after the boot audit done):
+    // nothing is deleted for the rest of the session, not even after a flag upgrade (C4).
+    protected bool m_BootCleanupClosed;
     protected bool m_Dirty;
     protected bool m_SaveErrorLogged;
     protected bool m_TmpErrorLogged;
@@ -73,6 +84,9 @@ class LFPG_VehicleProtection
     protected ref array<string> m_GroupBuffer;
     protected ref array<string> m_SlotKeys;
     protected ref array<string> m_SlotGroups;
+    protected ref array<float> m_SlotTargets;
+    protected ref array<string> m_ExcessKeys;
+    protected ref array<float> m_ExcessUsed;
 
     void LFPG_VehicleProtection()
     {
@@ -81,9 +95,13 @@ class LFPG_VehicleProtection
         m_Bound = new map<string, Transport>;
         m_Misses = new map<string, int>;
         m_FloorLogged = new map<string, bool>;
+        m_Targets = new map<string, float>;
+        m_LoadedKeys = new map<string, bool>;
         m_LastCenter = new map<string, vector>;
         m_Loaded = false;
         m_ReadOnly = false;
+        m_LoadClean = false;
+        m_BootCleanupClosed = false;
         m_Dirty = false;
         m_SaveErrorLogged = false;
         m_TmpErrorLogged = false;
@@ -96,6 +114,9 @@ class LFPG_VehicleProtection
         m_GroupBuffer = new array<string>;
         m_SlotKeys = new array<string>;
         m_SlotGroups = new array<string>;
+        m_SlotTargets = new array<float>;
+        m_ExcessKeys = new array<string>;
+        m_ExcessUsed = new array<float>;
     }
 
     static string GetFilePath()
@@ -185,12 +206,16 @@ class LFPG_VehicleProtection
     {
         m_Loaded = true;
         m_ReadOnly = false;
+        m_LoadClean = false;
+        m_BootCleanupClosed = false;
         m_Dirty = false;
         m_Queues.Clear();
         m_KeyGroup.Clear();
         m_Bound.Clear();
         m_Misses.Clear();
         m_FloorLogged.Clear();
+        m_Targets.Clear();
+        m_LoadedKeys.Clear();
         m_LastCenter.Clear();
 
         string finalPath = GetFilePath();
@@ -220,6 +245,9 @@ class LFPG_VehicleProtection
             if (ReadQueuesFile(finalPath, loaded, loadError))
             {
                 ApplyLoadedData(loaded, "vehicles.json");
+                // Only a clean read of the final file allows the boot vehicle
+                // cleanup: a recovered or read-only queue is not trusted (C2).
+                m_LoadClean = !m_ReadOnly;
                 return;
             }
             string finalErr = "vehicles.json unusable (";
@@ -367,6 +395,8 @@ class LFPG_VehicleProtection
                 }
                 loadedQueue.Insert(loadedKey);
                 m_KeyGroup.Set(loadedKey, record.m_GroupID);
+                // Boot cleanup may only delete a key that was already on disk (C2).
+                m_LoadedKeys.Set(loadedKey, true);
                 vehicleCount = vehicleCount + 1;
             }
             if (loadedQueue.Count() > 0)
@@ -470,7 +500,7 @@ class LFPG_VehicleProtection
                 m_Misses.Find(queuedKey, misses);
                 misses = misses + 1;
                 if (misses >= MAX_MISSES)
-                    RemoveAt(groupID, scanQueue, qi, "missing", false);
+                    RemoveAt(groupID, scanQueue, qi, "missing");
                 else
                     m_Misses.Set(queuedKey, misses);
             }
@@ -495,10 +525,9 @@ class LFPG_VehicleProtection
                 if (m_Bound.Find(newKey, ownerBound) && ownerBound && ownerBound != newcomer)
                     continue;
                 // Another base keeps the vehicle until it is beyond that base's exit distance.
-                bool ownerCut = false;
-                if (!HasLeftZone(owner, newcomer, mgr, cfg, ownerCut))
+                if (!HasLeftZone(owner, newcomer, mgr, cfg))
                     continue;
-                RemoveKey(owner, newKey, "moved", ownerCut);
+                RemoveKey(owner, newKey, "moved");
             }
             if (DistanceSqXZ(newcomer.GetPosition(), center) > enterSq)
                 continue;
@@ -507,11 +536,9 @@ class LFPG_VehicleProtection
     }
 
     // True when the vehicle is beyond that base's exit distance, or the base has no
-    // registered flag. cutAllowed: the flag still protects and the vehicle also
-    // left the zone it was protected in at the last pass (CutAllowed).
-    protected bool HasLeftZone(string groupID, Transport vehicle, LFPG_GroupManager mgr, LFPG_TerritoryConfig cfg, out bool cutAllowed)
+    // registered flag.
+    protected bool HasLeftZone(string groupID, Transport vehicle, LFPG_GroupManager mgr, LFPG_TerritoryConfig cfg)
     {
-        cutAllowed = false;
         LFPG_FlagBase zoneFlag = GetRegisteredFlag(groupID, mgr);
         if (!zoneFlag)
             return true;
@@ -520,24 +547,7 @@ class LFPG_VehicleProtection
         vector vehiclePos = vehicle.GetPosition();
         if (DistanceSqXZ(vehiclePos, zoneFlag.GetPosition()) <= zoneKeepSq)
             return false;
-        cutAllowed = CutAllowed(groupID, zoneFlag, vehiclePos, zoneKeepSq);
         return true;
-    }
-
-    // D5: a vehicle that leaves a raised flag's zone is cut back to its own maximum,
-    // one that loses protection without moving keeps what it has. A protected
-    // vehicle was inside the zone at the last pass (m_LastCenter); it moved out
-    // only if it is beyond that zone too. A flag moved by admin tools therefore
-    // cuts nothing that stayed. No last center (first pass of the group this
-    // session): no vehicle of the queue was protected yet, nothing is cut.
-    protected bool CutAllowed(string groupID, LFPG_FlagBase flag, vector vehiclePos, float keepSq)
-    {
-        if (!IsRaised(flag))
-            return false;
-        vector lastZone = "0 0 0";
-        if (!m_LastCenter.Find(groupID, lastZone))
-            return false;
-        return DistanceSqXZ(vehiclePos, lastZone) > keepSq;
     }
 
     // The flag registered to a live group, or null.
@@ -560,18 +570,27 @@ class LFPG_VehicleProtection
     // PROTECTION - every validation tick, for every queue
     // ========================================================================
 
-    // Two validation ticks of decay plus a margin below the configured lifetime.
-    // A protected vehicle below it was shortened by something else.
-    protected static float FloorLimit(LFPG_TerritoryConfig cfg)
+    // Two validation ticks of decay plus a margin below the target lifetime of the
+    // vehicle. A protected vehicle below it was shortened by something else.
+    protected static float FloorLimit(LFPG_TerritoryConfig cfg, float target)
     {
-        float floorWanted = cfg.m_VehicleLifetime;
-        return floorWanted - (2.0 * cfg.m_ValidationTickSeconds) - 5.0;
+        return target - (2.0 * cfg.m_ValidationTickSeconds) - 5.0;
+    }
+
+    // Slot cost of a vehicle: a motorbike shares a slot, anything else takes one (B2).
+    static float SlotWeight(Transport vehicle, LFPG_TerritoryConfig cfg)
+    {
+        if (!cfg)
+            return 1.0;
+        if (MotorbikeScript.Cast(vehicle))
+            return cfg.m_MotorbikeSlotWeight;
+        return 1.0;
     }
 
     // Pass 1, every queue: drop ruined, re-keyed and departed vehicles.
-    // Pass 2, every queue: the first bound vehicles of each raised registered flag
-    // hold its slots. Every icon of the tick is cleared before any is set, so a
-    // vehicle never ends a tick unmarked while it holds a slot.
+    // Pass 2, every queue: the bound vehicles of each raised registered flag take
+    // its slots in queue order, by weight. Every icon of the tick is cleared before
+    // any is set, so a vehicle never ends a tick unmarked while it holds a slot.
     void ApplyProtection(LFPG_GroupManager mgr, LFPG_TerritoryConfig cfg)
     {
         if (!m_Loaded || !mgr || !cfg)
@@ -579,8 +598,6 @@ class LFPG_VehicleProtection
 
         float keepRadius = cfg.m_BuildRadiusMeters + EXIT_MARGIN;
         float keepSq = keepRadius * keepRadius;
-        float wanted = cfg.m_VehicleLifetime;
-        float floorLimit = FloorLimit(cfg);
 
         CollectGroupIDs();
         int groupCount = m_GroupBuffer.Count();
@@ -609,16 +626,15 @@ class LFPG_VehicleProtection
                 vector exitPos = exitVehicle.GetPosition();
                 if (exitVehicle.IsRuined())
                 {
-                    RemoveAt(exitGroup, exitQueue, xi, "ruined", false);
+                    RemoveAt(exitGroup, exitQueue, xi, "ruined");
                 }
                 else if (liveKey != "" && liveKey != exitKey)
                 {
-                    RemoveAt(exitGroup, exitQueue, xi, "rekeyed", false);
+                    RemoveAt(exitGroup, exitQueue, xi, "rekeyed");
                 }
                 else if (exitFlag && DistanceSqXZ(exitPos, center) > keepSq)
                 {
-                    bool exitCut = CutAllowed(exitGroup, exitFlag, exitPos, keepSq);
-                    RemoveAt(exitGroup, exitQueue, xi, "left", exitCut);
+                    RemoveAt(exitGroup, exitQueue, xi, "left");
                 }
             }
 
@@ -640,6 +656,7 @@ class LFPG_VehicleProtection
 
         m_SlotKeys.Clear();
         m_SlotGroups.Clear();
+        m_SlotTargets.Clear();
         for (gi = 0; gi < groupCount; gi = gi + 1)
         {
             string slotGroup = m_GroupBuffer[gi];
@@ -648,11 +665,14 @@ class LFPG_VehicleProtection
                 continue;
 
             LFPG_FlagBase slotFlag = GetRegisteredFlag(slotGroup, mgr);
-            int limit = 0;
-            if (IsRaised(slotFlag))
-                limit = cfg.GetVehiclesProtected(slotFlag.GetTier());
+            bool slotRaised = IsRaised(slotFlag);
+            // The protected lifetime is the duration of the flag tier (A1).
+            float tierWanted = 0.0;
+            if (slotRaised)
+                tierWanted = cfg.GetTierDuration(slotFlag.GetTier());
+            float cap = cfg.m_VehicleSlotsPerGroup;
 
-            int used = 0;
+            float used = 0.0;
             int pi;
             for (pi = 0; pi < slotQueue.Count(); pi = pi + 1)
             {
@@ -660,11 +680,13 @@ class LFPG_VehicleProtection
                 Transport slotVehicle = null;
                 if (!m_Bound.Find(slotKey, slotVehicle) || !slotVehicle)
                     continue;
-                if (used < limit && !slotVehicle.IsRuined())
+                float weight = SlotWeight(slotVehicle, cfg);
+                if (slotRaised && !slotVehicle.IsRuined() && (used + weight) <= (cap + SLOT_EPSILON))
                 {
                     m_SlotKeys.Insert(slotKey);
                     m_SlotGroups.Insert(slotGroup);
-                    used = used + 1;
+                    m_SlotTargets.Insert(tierWanted);
+                    used = used + weight;
                 }
                 else
                 {
@@ -679,24 +701,28 @@ class LFPG_VehicleProtection
         {
             string heldKey = m_SlotKeys[si];
             string heldGroup = m_SlotGroups[si];
+            float heldTarget = m_SlotTargets[si];
             Transport heldVehicle = null;
             if (m_Bound.Find(heldKey, heldVehicle) && heldVehicle)
-                Protect(heldGroup, heldKey, heldVehicle, wanted, floorLimit);
+                Protect(heldGroup, heldKey, heldVehicle, cfg, heldTarget);
         }
 
         CompactEmptyQueues();
     }
 
-    // Raises the remaining lifetime to the floor; never lowers it (D9).
-    protected void Protect(string groupID, string key, Transport vehicle, float wanted, float floorLimit)
+    // Raises the remaining lifetime to the target; never lowers it. The target is
+    // the duration of the flag tier and is kept per key for KeepProtectedLifetimes.
+    protected void Protect(string groupID, string key, Transport vehicle, LFPG_TerritoryConfig cfg, float target)
     {
+        m_Targets.Set(key, target);
+        float floorLimit = FloorLimit(cfg, target);
         float before = vehicle.GetLifetime();
         bool wasProtected = LFPG_VehicleState.IsProtected(vehicle);
         if (wasProtected && before < floorLimit)
             LogBelowFloor(groupID, key, vehicle, before);
 
-        if (before < wanted)
-            vehicle.SetLifetime(wanted);
+        if (before < target)
+            vehicle.SetLifetime(target);
 
         if (wasProtected)
             return;
@@ -707,27 +733,49 @@ class LFPG_VehicleProtection
         protMsg = protMsg + " group=" + groupID;
         protMsg = protMsg + " before=" + before.ToString();
         protMsg = protMsg + " after=" + vehicle.GetLifetime().ToString();
+        protMsg = protMsg + " target=" + target.ToString();
         protMsg = protMsg + " max=" + vehicle.GetLifetimeMax().ToString();
         LFPG_Log.Info(protMsg);
     }
 
-    // Loses the slot without moving: the lifetime is kept (D5).
+    // A vehicle that loses its slot keeps at most its own maximum lifetime (A2);
+    // one already below it is left alone. Returns the detail for the log, or "".
+    protected string ClipToMaxLifetime(Transport vehicle)
+    {
+        if (!vehicle || !LFPG_VehicleState.IsProtected(vehicle))
+            return "";
+        float lifeNow = vehicle.GetLifetime();
+        float lifeMax = vehicle.GetLifetimeMax();
+        if (lifeNow <= lifeMax)
+            return "";
+        vehicle.SetLifetime(lifeMax);
+        string clipDetail = " clipped=" + lifeNow.ToString();
+        clipDetail = clipDetail + "->" + vehicle.GetLifetime().ToString();
+        clipDetail = clipDetail + " max=" + lifeMax.ToString();
+        return clipDetail;
+    }
+
+    // Loses the slot: the icon goes off and a lifetime above its own maximum is
+    // clipped back to it (A2).
     protected void Unprotect(string groupID, string key, Transport vehicle)
     {
         m_FloorLogged.Remove(key);
+        m_Targets.Remove(key);
         if (!LFPG_VehicleState.IsProtected(vehicle))
             return;
 
+        string clipDetail = ClipToMaxLifetime(vehicle);
         LFPG_VehicleState.SetProtected(vehicle, false);
         string unprotMsg = "Vehicle unprotected: ";
         unprotMsg = unprotMsg + key;
         unprotMsg = unprotMsg + " group=" + groupID;
         unprotMsg = unprotMsg + " lifetime=" + vehicle.GetLifetime().ToString();
         unprotMsg = unprotMsg + " max=" + vehicle.GetLifetimeMax().ToString();
+        unprotMsg = unprotMsg + clipDetail;
         LFPG_Log.Info(unprotMsg);
     }
 
-    // Clears every icon without touching lifetimes. Used when the group state
+    // Clears every icon without touching lifetimes (A3). Used when the group state
     // stops being trusted during the session.
     void UnprotectAll()
     {
@@ -739,25 +787,30 @@ class LFPG_VehicleProtection
                 LFPG_VehicleState.SetProtected(boundVehicle, false);
         }
         m_FloorLogged.Clear();
+        m_Targets.Clear();
     }
 
     // Every second, between validation ticks. An item entering a vehicle makes the
     // engine reset the vehicle's economy lifetime to its types.xml value, and the
     // next validation tick can be a minute away. A protected vehicle below the
-    // floor gets the configured lifetime back at once.
+    // floor of its own target gets the target back at once.
     void KeepProtectedLifetimes(LFPG_TerritoryConfig cfg)
     {
         if (!m_Loaded || !cfg)
             return;
 
-        float keepWanted = cfg.m_VehicleLifetime;
-        float keepFloor = FloorLimit(cfg);
         foreach (string keepKey, Transport keepVehicle : m_Bound)
         {
             if (!keepVehicle || keepVehicle.IsRuined())
                 continue;
             if (!LFPG_VehicleState.IsProtected(keepVehicle))
                 continue;
+            // The target of this key, set when it took its slot. Without one the
+            // vehicle is not protected by this pass: nothing to restore.
+            float keepWanted = 0.0;
+            if (!m_Targets.Find(keepKey, keepWanted))
+                continue;
+            float keepFloor = FloorLimit(cfg, keepWanted);
             float keepLife = keepVehicle.GetLifetime();
             if (keepLife >= keepFloor)
                 continue;
@@ -801,12 +854,17 @@ class LFPG_VehicleProtection
         LFPG_Log.Info(foundMsg);
     }
 
-    // A key bound to another live entity until now leaves that entity unmarked.
+    // A key bound to another live entity until now leaves that entity unmarked and
+    // without the lifetime its lost slot gave it.
     protected void Bind(string key, Transport vehicle)
     {
         Transport previous = null;
         if (m_Bound.Find(key, previous) && previous && previous != vehicle)
+        {
+            ClipToMaxLifetime(previous);
             LFPG_VehicleState.SetProtected(previous, false);
+            m_Targets.Remove(key);
+        }
         m_Bound.Set(key, vehicle);
         m_Misses.Remove(key);
     }
@@ -833,9 +891,9 @@ class LFPG_VehicleProtection
         LFPG_Log.Info(addMsg);
     }
 
-    // Removes queue[index] and clears its icon. With clip, a vehicle that held a
-    // protected slot leaves with at most its own maximum lifetime (D5).
-    protected void RemoveAt(string groupID, array<string> queue, int index, string reason, bool clip)
+    // Removes queue[index], clears its icon and clips a protected vehicle to its own
+    // maximum lifetime (A2): every removal is a lost slot.
+    protected void RemoveAt(string groupID, array<string> queue, int index, string reason)
     {
         string key = queue[index];
         Transport vehicle = null;
@@ -843,18 +901,7 @@ class LFPG_VehicleProtection
         string clipDetail = "";
         if (vehicle)
         {
-            if (clip && LFPG_VehicleState.IsProtected(vehicle))
-            {
-                float lifeNow = vehicle.GetLifetime();
-                float lifeMax = vehicle.GetLifetimeMax();
-                if (lifeNow > lifeMax)
-                {
-                    vehicle.SetLifetime(lifeMax);
-                    clipDetail = " clipped=" + lifeNow.ToString();
-                    clipDetail = clipDetail + "->" + vehicle.GetLifetime().ToString();
-                    clipDetail = clipDetail + " max=" + lifeMax.ToString();
-                }
-            }
+            clipDetail = ClipToMaxLifetime(vehicle);
             LFPG_VehicleState.SetProtected(vehicle, false);
         }
 
@@ -863,6 +910,7 @@ class LFPG_VehicleProtection
         m_Bound.Remove(key);
         m_Misses.Remove(key);
         m_FloorLogged.Remove(key);
+        m_Targets.Remove(key);
         m_Dirty = true;
 
         string removeMsg = "Vehicle dequeued: ";
@@ -873,7 +921,7 @@ class LFPG_VehicleProtection
         LFPG_Log.Info(removeMsg);
     }
 
-    protected void RemoveKey(string groupID, string key, string reason, bool clip)
+    protected void RemoveKey(string groupID, string key, string reason)
     {
         array<string> ownerQueue = null;
         if (!m_Queues.Find(groupID, ownerQueue) || !ownerQueue)
@@ -881,10 +929,11 @@ class LFPG_VehicleProtection
         int keyIndex = ownerQueue.Find(key);
         if (keyIndex < 0)
             return;
-        RemoveAt(groupID, ownerQueue, keyIndex, reason, clip);
+        RemoveAt(groupID, ownerQueue, keyIndex, reason);
     }
 
-    // Dissolved or missing group: the queue goes, icons go off, lifetimes stay (R10).
+    // Dissolved or missing group: the queue goes, icons go off and each protected
+    // vehicle is clipped to its own maximum lifetime: the slot is gone (A2).
     void DropGroup(string groupID, string reason)
     {
         array<string> dropQueue = null;
@@ -898,11 +947,15 @@ class LFPG_VehicleProtection
             string dropKey = dropQueue[di];
             Transport dropVehicle = null;
             if (m_Bound.Find(dropKey, dropVehicle) && dropVehicle)
+            {
+                ClipToMaxLifetime(dropVehicle);
                 LFPG_VehicleState.SetProtected(dropVehicle, false);
+            }
             m_KeyGroup.Remove(dropKey);
             m_Bound.Remove(dropKey);
             m_Misses.Remove(dropKey);
             m_FloorLogged.Remove(dropKey);
+            m_Targets.Remove(dropKey);
         }
         m_Queues.Remove(groupID);
         m_LastCenter.Remove(groupID);
@@ -939,6 +992,126 @@ class LFPG_VehicleProtection
         {
             m_GroupBuffer.Insert(queuedGroup);
         }
+    }
+
+    // ========================================================================
+    // BOOT CLEANUP - once per boot and group, from the first scan of its flag
+    // ========================================================================
+
+    // Deletes the queued vehicles that do not fit in the group slot budget, with
+    // their cargo, once per boot and group (C1). Only the first scan of the flag
+    // after the boot audit calls it, only with a raised flag, and only over keys
+    // that came from a clean vehicles.json read (C2): a queue rebuilt by scanning,
+    // or a group that did not load, deletes nothing. Outside boot nothing is ever
+    // deleted: a vehicle without a slot simply has no protection (C4).
+    void DeleteExcessOnBoot(string groupID, LFPG_FlagBase flag, LFPG_TerritoryConfig cfg, bool worldTrusted)
+    {
+        if (!m_Loaded || !flag || !cfg || groupID == "")
+            return;
+        if (m_BootCleanupClosed)
+            return;
+        if (!cfg.m_DeleteExcessVehiclesOnBoot)
+            return;
+        if (!worldTrusted)
+        {
+            LogBootCleanupSkipped(groupID, "boot safety net armed");
+            return;
+        }
+        if (!m_LoadClean || m_ReadOnly)
+        {
+            LogBootCleanupSkipped(groupID, "vehicles.json not loaded cleanly");
+            return;
+        }
+        if (!IsRaised(flag))
+        {
+            LogBootCleanupSkipped(groupID, "flag not raised");
+            return;
+        }
+        array<string> bootQueue = null;
+        if (!m_Queues.Find(groupID, bootQueue) || !bootQueue)
+            return;
+
+        // Same allocation as ApplyProtection: queue order, by weight.
+        float bootCap = cfg.m_VehicleSlotsPerGroup;
+        float bootUsed = 0.0;
+        m_ExcessKeys.Clear();
+        m_ExcessUsed.Clear();
+        int bootCount = bootQueue.Count();
+        int bi;
+        for (bi = 0; bi < bootCount; bi = bi + 1)
+        {
+            string bootKey = bootQueue[bi];
+            Transport bootVehicle = null;
+            if (!m_Bound.Find(bootKey, bootVehicle) || !bootVehicle)
+                continue;
+            if (bootVehicle.IsRuined())
+                continue;
+            float bootWeight = SlotWeight(bootVehicle, cfg);
+            if ((bootUsed + bootWeight) <= (bootCap + SLOT_EPSILON))
+            {
+                bootUsed = bootUsed + bootWeight;
+                continue;
+            }
+            m_ExcessKeys.Insert(bootKey);
+            m_ExcessUsed.Insert(bootUsed);
+        }
+
+        int excessCount = m_ExcessKeys.Count();
+        int ei;
+        for (ei = 0; ei < excessCount; ei = ei + 1)
+        {
+            string excessKey = m_ExcessKeys[ei];
+            float excessUsed = m_ExcessUsed[ei];
+            // A key that entered the queue this session is never deleted (C2).
+            if (!m_LoadedKeys.Contains(excessKey))
+                continue;
+            Transport excessVehicle = null;
+            if (!m_Bound.Find(excessKey, excessVehicle) || !excessVehicle)
+                continue;
+            int excessIndex = bootQueue.Find(excessKey);
+            if (excessIndex < 0)
+                continue;
+
+            string excessType = excessVehicle.GetType();
+            vector excessPos = excessVehicle.GetPosition();
+            float excessWeight = SlotWeight(excessVehicle, cfg);
+
+            string deleteMsg = "Vehicle deleted at boot, over the slot budget: ";
+            deleteMsg = deleteMsg + excessKey;
+            deleteMsg = deleteMsg + " group=" + groupID;
+            deleteMsg = deleteMsg + " type=" + excessType;
+            deleteMsg = deleteMsg + " pos=" + excessPos.ToString();
+            deleteMsg = deleteMsg + " weight=" + excessWeight.ToString();
+            deleteMsg = deleteMsg + " slotsUsed=" + excessUsed.ToString();
+            deleteMsg = deleteMsg + " slots=" + bootCap.ToString();
+            LFPG_Log.Info(deleteMsg);
+
+            // Every map forgets the key before the entity goes, so no later pass
+            // touches a deleted object.
+            RemoveAt(groupID, bootQueue, excessIndex, "over slot budget at boot");
+            m_LoadedKeys.Remove(excessKey);
+            GetGame().ObjectDelete(excessVehicle);
+        }
+    }
+
+    // Ends the boot cleanup window. Called once the first vehicle tick after the boot
+    // audit has run the first scans of every flag registered at boot; a flag that
+    // registers later (an upgrade, a late resolve) never deletes anything (C4).
+    void CloseBootCleanup()
+    {
+        if (m_BootCleanupClosed)
+            return;
+        m_BootCleanupClosed = true;
+        m_LoadedKeys.Clear();
+        LFPG_Log.Info("Boot vehicle cleanup window closed");
+    }
+
+    protected void LogBootCleanupSkipped(string groupID, string reason)
+    {
+        string skipMsg = "Boot vehicle cleanup skipped: group=";
+        skipMsg = skipMsg + groupID;
+        skipMsg = skipMsg + " reason=" + reason;
+        LFPG_Log.Info(skipMsg);
     }
 
     // Empty queues are not saved; drop them at a point where no caller holds one.

@@ -6,7 +6,8 @@
 // MODELOS:
 //   T1 → SimpleGroup\data\T1\T1_Flagpole.p3d
 //   T2 → SimpleGroup\data\T2\T2_Flagpole.p3d
-//   T3 → SimpleGroup\data\T3\T3_Flagpole.p3d (con slot bateria)
+//   T3 → SimpleGroup\data\T3\T3_Flagpole.p3d
+//   T3 electrico → SimpleGroup\data\T3\T3_Electric_Flagpole.p3d (con slot bateria)
 // ============================================================================
 
 // ============================================================================
@@ -51,7 +52,7 @@ class CfgSlots
         ghostIcon = "stones";
         stackMax = 10;
     };
-    // T3 power slot (drawn by ProxyLFPG_FlagBattery, CfgNonAIVehicles below)
+    // Electric T3 power slot (drawn by ProxyLFPG_FlagBattery, CfgNonAIVehicles below)
     class Slot_LFPG_FlagBattery
     {
         name = "LFPG_FlagBattery";
@@ -71,7 +72,8 @@ class CfgPatches
             "LFPG_Flag_T1_Placing",
             "LFPG_Flag_T1",
             "LFPG_Flag_T2",
-            "LFPG_Flag_T3"
+            "LFPG_Flag_T3",
+            "LFPG_Flag_T3_Electric"
         };
         weapons[] = {};
         requiredVersion = 0.1;
@@ -276,7 +278,8 @@ class CfgVehicles
 
     // ========================================================================
     // LFPG_Flag_T3 — Tier 3 (max, sin slots de upgrade)
-    // Slot de bateria para sistema de energia
+    // A T2 upgrades to this class unless the server config has m_BatteryFlag = 1
+    // (then to LFPG_Flag_T3_Electric below).
     // Material_FPole_Flag: vanilla flag drawn by the vanilla DZ_Flag proxy on
     // flag_mast; locked while the flag is not fully lowered (LFPG_Flag_T3.c)
     // ========================================================================
@@ -288,7 +291,32 @@ class CfgVehicles
         model = "\SimpleGroup\data\T3\T3_Flagpole.p3d";
         weight = 15000;
         itemSize[] = { 10, 10 };
-        // Index 0: the battery cables, shown only while a battery is attached (LFPG_Flag_T3.c)
+
+        attachments[] = { "Material_FPole_Flag" };
+        class GUIInventoryAttachmentsProps
+        {
+            // Same category as the vanilla TerritoryFlag (DZ\gear\camping\config.cpp)
+            class Flag
+            {
+                name = "$STR_CfgVehicles_TerritoryFlag_Att_Category_Flag";
+                description = "";
+                attachmentSlots[] = {"Material_FPole_Flag"};
+                icon = "set:dayz_inventory image:tf_flag";
+            };
+        };
+    };
+
+    // ========================================================================
+    // LFPG_Flag_T3_Electric — Tier 3 with the power system (m_BatteryFlag = 1)
+    // Car battery slot and LFPowerGrid consumer (LFPG_Flag_T3_Electric.c).
+    // Model with the electric box; the cables are shown only while a battery
+    // is attached.
+    // ========================================================================
+    class LFPG_Flag_T3_Electric: LFPG_Flag_T3
+    {
+        scope = 2;
+        model = "\SimpleGroup\data\T3\T3_Electric_Flagpole.p3d";
+        // Index 0: the battery cables, shown only while a battery is attached (LFPG_Flag_T3_Electric.c)
         simpleHiddenSelections[] = { "battery_cables" };
 
         attachments[] = { "LFPG_FlagBattery", "Material_FPole_Flag" };
@@ -344,11 +372,11 @@ class CfgVehicles
 };
 
 // ============================================================================
-// CfgNonAIVehicles — draw an attached car battery at the T3 battery proxy
+// CfgNonAIVehicles — draw an attached car battery at the electric T3 battery proxy
 // Own single-slot attachment proxy, as the vanilla flag (ProxyDZ_Flag). The
 // vanilla vehicle part proxy ProxyBattery_Car, with this slot added to its
 // list, drew nothing on the T3. The class name is "Proxy" + the model basename
-// of proxy:\SimpleGroup\data\T3\LFPG_FlagBattery.001
+// of proxy:\SimpleGroup\data\T3\LFPG_FlagBattery.001 (T3_Electric_Flagpole.p3d)
 // ============================================================================
 
 class CfgNonAIVehicles

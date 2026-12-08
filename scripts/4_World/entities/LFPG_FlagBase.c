@@ -980,6 +980,50 @@ class LFPG_FlagBase extends ItemBase
         #endif
     }
 
+    // Seconds the flag still has right now: frozen while powered, otherwise
+    // the remaining at the last anchor minus the time since then.
+    float GetCurrentRemainingSeconds()
+    {
+        if (m_RemainingAtRaise <= 0.0)
+            return 0.0;
+        if (IsPowered())
+            return m_RemainingAtRaise;
+
+        float remaining = m_RemainingAtRaise - ElapsedRaiseSeconds(GetGame().GetTime());
+        if (remaining < 0.0)
+            remaining = 0.0;
+        return remaining;
+    }
+
+    // Class swap of the same tier (plain T3 <-> electric T3): unlike
+    // TransferDataFrom, the new flag keeps the remaining time and the raise
+    // progress the old one had, so the swap neither refills nor lowers it.
+    void TransferStateFrom(LFPG_FlagBase oldFlag)
+    {
+        if (!oldFlag)
+            return;
+
+        m_GroupID = oldFlag.GetGroupID();
+
+        #ifdef SERVER
+        float remaining = oldFlag.GetCurrentRemainingSeconds();
+        float progress = oldFlag.ComputeCurrentRaiseProgress();
+
+        m_RaisedAtTime = GetGame().GetTime();
+        m_RemainingAtRaise = remaining;
+        m_RemainingSeconds = remaining;
+
+        m_RaiseProgressNet = progress;
+        m_InviteModeNet = false;
+        m_MemberCountNet = oldFlag.GetMemberCount();
+
+        InitFlagActionsEnabled();
+
+        SetSynchDirty();
+        UpdateAnimationPhase(progress);
+        #endif
+    }
+
     // Debug: imprimir estado actual
     void DebugPrintState()
     {

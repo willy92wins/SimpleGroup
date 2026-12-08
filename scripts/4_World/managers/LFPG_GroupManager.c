@@ -15,6 +15,9 @@
 
 // Logical payload version. Disk envelope versions belong to LFPG_GroupsStorage.
 const int LFPG_GROUPS_FILE_VERSION = 1;
+// Metres from the flag origin where a battery dropped by a T3 class swap lands
+// (clear of the rock pile at the base).
+const float LFPG_FLAG_BATTERY_DROP_DIST = 1.0;
 
 class LFPG_GroupManager
 {
@@ -88,7 +91,7 @@ class LFPG_GroupManager
     // T3 con bateria drenando, independiente de grupos: incluye banderas
     // abandonadas, pendientes y las de grupos disueltos. Refs debiles: una
     // entidad borrada queda null y el tick la poda. Arrays paralelos.
-    protected ref array<LFPG_Flag_T3> m_BatteryFlags;
+    protected ref array<LFPG_Flag_T3_Electric> m_BatteryFlags;
     protected ref array<int> m_BatteryDueMs;
 
     // FIX H4+H5: Buffers reutilizables (no allocar en ticks)
@@ -175,7 +178,7 @@ class LFPG_GroupManager
         m_PendingFlags = new array<LFPG_FlagBase>;
         m_ConfigPendingFlags = new array<LFPG_FlagBase>;
         m_OrphanStrikes = new map<string, int>;
-        m_BatteryFlags = new array<LFPG_Flag_T3>;
+        m_BatteryFlags = new array<LFPG_Flag_T3_Electric>;
         m_BatteryDueMs = new array<int>;
         m_IsShuttingDown = false;
         m_DissolveDisabled = false;
@@ -563,6 +566,9 @@ class LFPG_GroupManager
         pendLeft = pendLeft + abandonedDeclared.ToString();
         LFPG_Log.Info(pendLeft);
         m_BootAuditDone = true;
+
+        // After the audit, so every restored flag is registered and groups can change.
+        ConvertT3FlagsToConfig();
     }
 
     // The queued boot audit, about a second after Init. The vehicles restored
@@ -767,11 +773,12 @@ class LFPG_GroupManager
         UpdateVehicleProtection();
     }
 
-    // Vehicle protection (config v6). Each registered flag gets its first scan of
+    // Vehicle protection (config v7). Each registered flag gets its first scan of
     // the session on the first update after it registers, outside the batch, so
-    // its queued vehicles are bound and topped up at once (after boot: every flag).
-    // Then up to LFPG_VehicleProtection.SCAN_BATCH flags are scanned, raised or
-    // not, and the first vehicles of every raised flag are protected.
+    // its queued vehicles are bound and topped up at once (after boot: every flag),
+    // and that first scan runs the group's single boot cleanup. Then up to
+    // LFPG_VehicleProtection.SCAN_BATCH flags are scanned, raised or not, and the
+    // vehicles that fit in the slot budget of every raised flag are protected.
     // Off when the groups could not be loaded (R12). While the boot safety net is
     // armed the world may be the wrong one: protection, icons and real exits go on,
     // but missing vehicles are not counted, queues of missing groups are kept and
@@ -812,9 +819,16 @@ class LFPG_GroupManager
             if (!firstFlag || !IsOwnedRegisteredFlag(firstFlag))
                 continue;
             m_VehicleProtection.ScanFlag(firstFlag, firstID, this, m_Config, false);
+            // Same first scan: the one boot cleanup of this group (C1). It is a
+            // no-op unless the config allows it, the flag is raised and the queue
+            // came from a clean vehicles.json read.
+            m_VehicleProtection.DeleteExcessOnBoot(firstID, firstFlag, m_Config, worldTrusted);
             m_VehicleFirstScanDone.Set(firstID, true);
             m_VehicleFirstScanned.Insert(firstID);
         }
+        // The boot cleanup only belongs to the flags registered at boot: from here on a
+        // new first scan (flag upgrade, late resolve) deletes nothing (C4).
+        m_VehicleProtection.CloseBootCleanup();
         if (m_VehicleFirstScanned.Count() > 0)
         {
             string firstMsg = "Vehicle protection first scans: flags=";
@@ -884,9 +898,9 @@ class LFPG_GroupManager
     // ========================================================================
     // T3 BATTERY DRAIN REGISTRY
     // ========================================================================
-    // Llamado por LFPG_Flag_T3 donde antes arrancaba su Timer (insercion con
+    // Llamado por LFPG_Flag_T3_Electric donde antes arrancaba su Timer (insercion con
     // carga, AfterStoreLoad). Re-registrar reinicia el periodo, igual que Timer.Run.
-    void RegisterBatteryDrain(LFPG_Flag_T3 flag)
+    void RegisterBatteryDrain(LFPG_Flag_T3_Electric flag)
     {
         if (!flag)
             return;
@@ -902,8 +916,8 @@ class LFPG_GroupManager
         m_BatteryDueMs.Insert(dueMs);
     }
 
-    // Llamado por LFPG_Flag_T3 donde antes paraba su Timer (desconexion, borrado).
-    void UnregisterBatteryDrain(LFPG_Flag_T3 flag)
+    // Llamado por LFPG_Flag_T3_Electric donde antes paraba su Timer (desconexion, borrado).
+    void UnregisterBatteryDrain(LFPG_Flag_T3_Electric flag)
     {
         if (!flag)
             return;
@@ -933,7 +947,7 @@ class LFPG_GroupManager
         int bi;
         for (bi = m_BatteryFlags.Count() - 1; bi >= 0; bi = bi - 1)
         {
-            LFPG_Flag_T3 t3 = m_BatteryFlags[bi];
+            LFPG_Flag_T3_Electric t3 = m_BatteryFlags[bi];
             if (!t3)
             {
                 m_BatteryFlags.Remove(bi);
@@ -2288,7 +2302,10 @@ class LFPG_GroupManager
     // ========================================================================
     // UPGRADE - Swap de entidad de bandera
     // ========================================================================
-    bool UpgradeFlag(string groupID, string newClassName, LFPG_FlagBase oldFlag)
+    // keepState: a class swap of the same tier (ConvertT3FlagsToConfig). The new
+    // flag keeps the old one's remaining time and raise progress (TransferStateFrom)
+    // instead of starting fully raised (TransferDataFrom, the upgrade).
+    bool UpgradeFlag(string groupID, string newClassName, LFPG_FlagBase oldFlag, bool keepState = false)
     {
         if (!CanMutateGroups())
             return false;
@@ -2346,7 +2363,10 @@ class LFPG_GroupManager
         // Configurar nueva bandera - posicion y orientacion EXACTAS
         newFlag.SetPosition(pos);
         newFlag.SetOrientation(ori);
-        newFlag.TransferDataFrom(oldFlag);
+        if (keepState)
+            newFlag.TransferStateFrom(oldFlag);
+        else
+            newFlag.TransferDataFrom(oldFlag);
         newFlag.SetMemberCount(memberCount);
 
         // Actualizar tier en grupo
@@ -2398,12 +2418,119 @@ class LFPG_GroupManager
         SendGroupSyncUpdateToMembers(group, LFPG_SYNC_TIER_CHANGED);
 
         string logMsg = "Flag upgraded: group=";
+        if (keepState)
+            logMsg = "Flag class swapped: group=";
         logMsg = logMsg + groupID;
         logMsg = logMsg + " newTier=";
         logMsg = logMsg + newFlag.GetTier().ToString();
+        logMsg = logMsg + " class=";
+        logMsg = logMsg + newClassName;
         LFPG_Log.Info(logMsg);
 
         return true;
+    }
+
+    // ========================================================================
+    // T3 CLASS BY CONFIG - plain T3 <-> electric T3 (m_BatteryFlag)
+    // Runs once, at the end of the boot audit: every T3 registered to a group
+    // becomes the class the config asks for, keeping its raise state. Going to
+    // the plain T3, the battery is put on the ground first; if it cannot be,
+    // that flag stays electric (nothing is deleted with it). Flags without a
+    // group (abandoned) keep their class.
+    // ========================================================================
+    protected void ConvertT3FlagsToConfig()
+    {
+        if (!m_Config || !CanMutateGroups())
+            return;
+
+        bool wantElectric = (m_Config.m_BatteryFlag == 1);
+        string targetClass = "LFPG_Flag_T3";
+        if (wantElectric)
+            targetClass = "LFPG_Flag_T3_Electric";
+
+        array<string> convertIDs = new array<string>;
+        array<LFPG_FlagBase> convertFlags = new array<LFPG_FlagBase>;
+        foreach (string groupID, LFPG_FlagBase flag : m_GroupFlags)
+        {
+            if (!flag || flag.GetTier() != 3)
+                continue;
+            bool isElectric = (LFPG_Flag_T3_Electric.Cast(flag) != null);
+            if (isElectric == wantElectric)
+                continue;
+            convertIDs.Insert(groupID);
+            convertFlags.Insert(flag);
+        }
+
+        int converted = 0;
+        int failed = 0;
+        int ci;
+        for (ci = 0; ci < convertIDs.Count(); ci = ci + 1)
+        {
+            string convID = convertIDs[ci];
+            LFPG_FlagBase oldFlag = convertFlags[ci];
+            if (!oldFlag)
+                continue;
+
+            if (!wantElectric && !DropFlagBattery(oldFlag))
+            {
+                failed = failed + 1;
+                string dropErr = "T3 class swap: battery could not be dropped, flag kept electric: group=";
+                dropErr = dropErr + convID;
+                LFPG_Log.Error(dropErr);
+                continue;
+            }
+
+            if (UpgradeFlag(convID, targetClass, oldFlag, true))
+                converted = converted + 1;
+            else
+                failed = failed + 1;
+        }
+
+        if (converted > 0 || failed > 0)
+        {
+            string convMsg = "T3 class swap to ";
+            convMsg = convMsg + targetClass;
+            convMsg = convMsg + ": converted=";
+            convMsg = convMsg + converted.ToString();
+            convMsg = convMsg + " failed=";
+            convMsg = convMsg + failed.ToString();
+            LFPG_Log.Info(convMsg);
+        }
+    }
+
+    // Puts the battery of an electric T3 on the ground next to it, outside the
+    // rock pile at the base (DropEntity would leave it at the flag origin,
+    // buried in the rocks). True when there is no battery or it is now out of
+    // the flag.
+    protected bool DropFlagBattery(LFPG_FlagBase flag)
+    {
+        string batterySlotName = "LFPG_FlagBattery";
+        EntityAI battery = flag.FindAttachmentBySlotName(batterySlotName);
+        if (!battery)
+            return true;
+
+        vector groundMat[4];
+        flag.GetTransform(groundMat);
+        vector groundPos = flag.GetPosition() + flag.GetDirection() * LFPG_FLAG_BATTERY_DROP_DIST;
+        groundPos[1] = GetGame().SurfaceY(groundPos[0], groundPos[2]);
+        groundMat[3] = groundPos;
+
+        InventoryLocation src = new InventoryLocation();
+        InventoryLocation dst = new InventoryLocation();
+        bool moved = false;
+        if (battery.GetInventory().GetCurrentInventoryLocation(src))
+        {
+            dst.SetGround(battery, groundMat);
+            moved = flag.ServerTakeToDst(src, dst);
+        }
+        if (!moved)
+        {
+            // Fallback: plain drop at the flag origin.
+            if (!flag.GetInventory().DropEntity(InventoryMode.SERVER, flag, battery))
+                return false;
+        }
+
+        return (flag.FindAttachmentBySlotName(batterySlotName) == null);
     }
 
     // ========================================================================
