@@ -121,7 +121,12 @@ class LFPG_ActionUpgradeT3 extends ActionContinuousBase
         if (!LFPG_ActionGuards.HasT3UpgradeMaterials(flag))
             return;
 
+        // m_BatteryFlag = 1 in the server config: the T2 becomes the electric T3
+        // (battery slot, LFPowerGrid, electric box and cables); otherwise the plain T3.
         string newClass = "LFPG_Flag_T3";
+        LFPG_TerritoryConfig config = mgr.GetConfig();
+        if (config && config.m_BatteryFlag == 1)
+            newClass = "LFPG_Flag_T3_Electric";
         bool success = mgr.UpgradeFlag(groupID, newClass, flag);
         if (!success)
         {

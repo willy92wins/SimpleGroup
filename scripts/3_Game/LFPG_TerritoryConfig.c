@@ -21,7 +21,13 @@
 // v4 -> v5: m_MinRefreshLifetime (seconds). Negative disables base refresh.
 // v5 -> v6: vehicle protection (m_OverrideVehicleLifetime, m_VehicleLifetime,
 //           m_T1VehiclesProtected, m_T2VehiclesProtected, m_T3VehiclesProtected).
-const int LFPG_CONFIG_VERSION = 6;
+// v6 -> v7: slot budget per group by weight (m_VehicleSlotsPerGroup,
+//           m_MotorbikeSlotWeight) and boot cleanup (m_DeleteExcessVehiclesOnBoot).
+//           The protected lifetime is now the flag tier duration, so m_VehicleLifetime
+//           and the per-tier counts are still read but unused since v7.
+// v7 -> v8: m_BatteryFlag. 0 (default): a T2 upgrades to the plain LFPG_Flag_T3;
+//           1: it upgrades to LFPG_Flag_T3_Electric (battery slot and LFPowerGrid).
+const int LFPG_CONFIG_VERSION = 8;
 
 // Decode a quoted JSON key with the engine, including escaped key names.
 class LFPG_ConfigKeyToken
@@ -104,18 +110,35 @@ class LFPG_TerritoryConfig
     // is at least this many seconds are reset to that max. Negative disables it.
     int m_MinRefreshLifetime;
 
-    // --- Vehicle protection (v6) ---
-    // While a flag is raised, the first vehicles that entered its build radius keep
-    // at least m_VehicleLifetime seconds of lifetime; the tier sets how many. Other
-    // vehicles in the radius keep their own lifetime and the base refresh skips them.
+    // --- Vehicle protection (v6, slot budget since v7) ---
+    // While a flag is raised, every vehicle that entered its build radius keeps the
+    // lifetime of the flag tier duration while it holds a slot: m_VehicleSlotsPerGroup
+    // slots per group, a motorbike costing m_MotorbikeSlotWeight and anything else 1.0.
+    // Other vehicles in the radius keep their own lifetime and the base refresh skips them.
     // When false, the base refresh treats vehicles like any other object.
     bool m_OverrideVehicleLifetime;
+    // Unused since v7: the protected lifetime is the flag tier duration. Still read
+    // from the file and kept in the class for compatibility with existing configs.
     int m_VehicleLifetime;
+    // Unused since v7: slots are counted by weight. Still read from the file and
+    // kept in the class for compatibility with existing configs.
     int m_T1VehiclesProtected;
     int m_T2VehiclesProtected;
     int m_T3VehiclesProtected;
 
+    // --- Vehicle slot budget (v7) ---
+    // Slots of one group (a motorbike costs m_MotorbikeSlotWeight, any other vehicle
+    // 1.0). Vehicles beyond the budget do not get protection, and at boot the ones
+    // already in vehicles.json are deleted with their cargo when the next option is on.
+    float m_VehicleSlotsPerGroup;
+    float m_MotorbikeSlotWeight;
+    bool m_DeleteExcessVehiclesOnBoot;
+
     // --- Energia T3 ---
+    // 1: the T2 upgrades to the electric T3 (LFPG_Flag_T3_Electric); 0: to the plain T3.
+    // Any other value is read as 0. At boot, existing group T3 flags are swapped to
+    // the class this value selects (a battery on an electric T3 is dropped beside it).
+    int m_BatteryFlag;
     float m_BatteryDrainPerSecond;
     float m_PowerGridConsumption;
 
@@ -201,6 +224,11 @@ class LFPG_TerritoryConfig
         m_T2VehiclesProtected = 3;
         m_T3VehiclesProtected = 4;
 
+        // v7: 2 slots per group, a motorbike costs half, excess deleted at boot.
+        m_VehicleSlotsPerGroup = 2.0;
+        m_MotorbikeSlotWeight = 0.5;
+        m_DeleteExcessVehiclesOnBoot = true;
+
         // Garden plots: conteo separado por defecto
         m_EnablePlots = true;
 
@@ -225,6 +253,7 @@ class LFPG_TerritoryConfig
         m_NoDropInForeignTerritoryTypes = new array<string>;
         string nd1 = "WoodenCrate"; m_NoDropInForeignTerritoryTypes.Insert(nd1);
 
+        m_BatteryFlag = 0;
         m_BatteryDrainPerSecond = 0.01;
         m_PowerGridConsumption = 10.0;
 
@@ -301,6 +330,11 @@ class LFPG_TerritoryConfig
             m_TierFlagActionsEnabled = new array<int>;
 
         // Energia T3
+        if (m_BatteryFlag != 0 && m_BatteryFlag != 1)
+        {
+            LFPG_Log.Info("Config: m_BatteryFlag " + m_BatteryFlag.ToString() + " is not 0 or 1, using 0");
+            m_BatteryFlag = 0;
+        }
         if (m_BatteryDrainPerSecond < 0.001)
             m_BatteryDrainPerSecond = 0.001;
         if (m_PowerGridConsumption < 1.0)
@@ -338,6 +372,25 @@ class LFPG_TerritoryConfig
         m_T1VehiclesProtected = ClampVehicleSlots(m_T1VehiclesProtected, "m_T1VehiclesProtected");
         m_T2VehiclesProtected = ClampVehicleSlots(m_T2VehiclesProtected, "m_T2VehiclesProtected");
         m_T3VehiclesProtected = ClampVehicleSlots(m_T3VehiclesProtected, "m_T3VehiclesProtected");
+
+        // Vehicle slot budget (v7): a negative budget protects nothing, and no group
+        // of m_MaxGroupSize players needs more than 100. A motorbike weight above 1
+        // would make a motorbike cost more than a car.
+        float previousSlotsPerGroup = m_VehicleSlotsPerGroup;
+        if (m_VehicleSlotsPerGroup < 0.0)
+            m_VehicleSlotsPerGroup = 0.0;
+        if (m_VehicleSlotsPerGroup > 100.0)
+            m_VehicleSlotsPerGroup = 100.0;
+        if (previousSlotsPerGroup != m_VehicleSlotsPerGroup)
+            LFPG_Log.Info("Config: m_VehicleSlotsPerGroup clamped to " + m_VehicleSlotsPerGroup.ToString());
+
+        float previousMotorbikeWeight = m_MotorbikeSlotWeight;
+        if (m_MotorbikeSlotWeight < 0.0)
+            m_MotorbikeSlotWeight = 0.0;
+        if (m_MotorbikeSlotWeight > 1.0)
+            m_MotorbikeSlotWeight = 1.0;
+        if (previousMotorbikeWeight != m_MotorbikeSlotWeight)
+            LFPG_Log.Info("Config: m_MotorbikeSlotWeight clamped to " + m_MotorbikeSlotWeight.ToString());
 
         // Asegurar que FurnitureExcludedTypes existe
         if (!m_FurnitureExcludedTypes)
@@ -399,7 +452,7 @@ class LFPG_TerritoryConfig
             }
         }
 
-        // Load restores omitted lists and the v6 vehicle protection keys from
+        // Load restores omitted lists and the v6/v7 vehicle protection keys from
         // the validated JSON key set.
 
         // The constructor supplies m_MinRefreshLifetime when the key is absent.
@@ -425,6 +478,8 @@ class LFPG_TerritoryConfig
     }
 
     // Vehicle slots of a flag of the given tier; tiers above 3 use the T3 value.
+    // Unused since v7: the slots of a group are counted by weight (see
+    // LFPG_VehicleProtection.SlotWeight). Kept for callers outside this build.
     int GetVehiclesProtected(int tier)
     {
         if (tier >= 3)
@@ -459,10 +514,18 @@ class LFPG_TerritoryConfig
             desc = desc + "true";
         else
             desc = desc + "false";
-        desc = desc + " lifetime=" + m_VehicleLifetime.ToString();
+        desc = desc + " slots=" + m_VehicleSlotsPerGroup.ToString();
+        desc = desc + " motorbikeWeight=" + m_MotorbikeSlotWeight.ToString();
+        desc = desc + " deleteExcessOnBoot=";
+        if (m_DeleteExcessVehiclesOnBoot)
+            desc = desc + "true";
+        else
+            desc = desc + "false";
+        desc = desc + " (unused since v7: lifetime=" + m_VehicleLifetime.ToString();
         desc = desc + " T1=" + m_T1VehiclesProtected.ToString();
         desc = desc + " T2=" + m_T2VehiclesProtected.ToString();
         desc = desc + " T3=" + m_T3VehiclesProtected.ToString();
+        desc = desc + ")";
         return desc;
     }
 
@@ -721,6 +784,17 @@ class LFPG_TerritoryConfig
                     config.m_T2VehiclesProtected = defaults.m_T2VehiclesProtected;
                 if (keys.Find("m_T3VehiclesProtected") < 0)
                     config.m_T3VehiclesProtected = defaults.m_T3VehiclesProtected;
+                // Absent v7 keys take the constructor defaults too, so a v6 file
+                // loads with 2 slots, half-price motorbikes and boot cleanup on.
+                if (keys.Find("m_VehicleSlotsPerGroup") < 0)
+                    config.m_VehicleSlotsPerGroup = defaults.m_VehicleSlotsPerGroup;
+                if (keys.Find("m_MotorbikeSlotWeight") < 0)
+                    config.m_MotorbikeSlotWeight = defaults.m_MotorbikeSlotWeight;
+                if (keys.Find("m_DeleteExcessVehiclesOnBoot") < 0)
+                    config.m_DeleteExcessVehiclesOnBoot = defaults.m_DeleteExcessVehiclesOnBoot;
+                // Absent v8 key: the plain T3, as before the option existed for new flags.
+                if (keys.Find("m_BatteryFlag") < 0)
+                    config.m_BatteryFlag = defaults.m_BatteryFlag;
             }
             else
             {
