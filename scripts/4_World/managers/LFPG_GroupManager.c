@@ -88,6 +88,11 @@ class LFPG_GroupManager
     static const int LFPG_BATTERY_DRAIN_PERIOD_MS = 10000;
     protected ref Timer m_BatteryTickTimer;
 
+    // Admin command channel (ADMIN-QUEUE.md v1). Both stay null unless
+    // m_AdminQueueEnabled: no folder, no file read, no timer.
+    protected ref LFPG_AdminQueue m_AdminQueue;
+    protected ref Timer m_AdminQueueTimer;
+
     // T3 con bateria drenando, independiente de grupos: incluye banderas
     // abandonadas, pendientes y las de grupos disueltos. Refs debiles: una
     // entidad borrada queda null y el tick la poda. Arrays paralelos.
@@ -215,6 +220,11 @@ class LFPG_GroupManager
             m_BatteryTickTimer.Stop();
             m_BatteryTickTimer = null;
         }
+        if (m_AdminQueueTimer)
+        {
+            m_AdminQueueTimer.Stop();
+            m_AdminQueueTimer = null;
+        }
         if (GetGame())
             GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).Remove(this.RunQueuedBootAudit);
     }
@@ -291,6 +301,24 @@ class LFPG_GroupManager
         // de 1 por bandera. Usa Timer class, igual que validacion.
         m_BatteryTickTimer = new Timer(CALL_CATEGORY_GAMEPLAY);
         m_BatteryTickTimer.Run(LFPG_BATTERY_SCHED_SEC, this, "OnBatteryTick", null, true);
+
+        // Admin command channel: its own Timer, not the validation tick.
+        if (m_Config.m_AdminQueueEnabled)
+        {
+            m_AdminQueue = new LFPG_AdminQueue(this);
+            m_AdminQueueTimer = new Timer(CALL_CATEGORY_GAMEPLAY);
+            float adminPollSec = m_Config.m_AdminQueuePollSeconds;
+            m_AdminQueueTimer.Run(adminPollSec, this, "OnAdminQueueTick", null, true);
+            string adminMsg = "Admin queue: enabled, poll every ";
+            adminMsg = adminMsg + m_Config.m_AdminQueuePollSeconds.ToString();
+            adminMsg = adminMsg + " s in ";
+            adminMsg = adminMsg + LFPG_TerritoryConfig.GetAdminDir();
+            LFPG_Log.Info(adminMsg);
+        }
+        else
+        {
+            LFPG_Log.Info("Admin queue: disabled");
+        }
 
         string msg = "GroupManager initialized. Groups: ";
         msg = msg + m_Groups.Count().ToString();
@@ -586,6 +614,120 @@ class LFPG_GroupManager
     void SetShuttingDown()
     {
         m_IsShuttingDown = true;
+    }
+
+    // ========================================================================
+    // ADMIN COMMAND CHANNEL (ADMIN-QUEUE.md v1)
+    // Silent while shutting down and until the boot audit is done: no inbox,
+    // outbox or status.json is touched, so the panel sees the channel as down.
+    // ========================================================================
+    void OnAdminQueueTick()
+    {
+        if (m_IsShuttingDown || !m_BootAuditDone || !m_AdminQueue)
+            return;
+        m_AdminQueue.Poll();
+    }
+
+    bool IsGroupsLoadFailed()
+    {
+        return m_GroupsLoadFailed;
+    }
+
+    // Shared tail of an admin order: the change is applied, now it must be on disk.
+    protected string AdminSaveResult(string okDetail, out string detail)
+    {
+        if (SaveGroupsIfDirty())
+        {
+            detail = okDetail;
+            return "ok";
+        }
+        detail = okDetail + "; applied in memory, save failed, will retry";
+        return "failed";
+    }
+
+    // Same path as a player leaving: leadership passes to the oldest member and
+    // the last member out dissolves the group and abandons the flag.
+    string AdminRemoveMember(string groupID, string playerUID, out string detail)
+    {
+        detail = "";
+        if (m_GroupsLoadFailed)
+        {
+            detail = "groups did not load this session";
+            return "read_only";
+        }
+        if (!CanMutateGroups())
+        {
+            detail = "groups cannot change right now";
+            return "failed";
+        }
+        LFPG_GroupData group = m_Groups.Get(groupID);
+        if (!group)
+        {
+            detail = "no group " + groupID;
+            return "unknown_group";
+        }
+        if (!group.IsMember(playerUID))
+        {
+            detail = playerUID + " is not a member of " + groupID;
+            return "not_member";
+        }
+
+        bool wasLeader = group.IsLeader(playerUID);
+        bool wasLast = group.GetMemberCount() <= 1;
+        bool hadFlag = GetGroupFlag(groupID) != null;
+        if (!RemoveMember(groupID, playerUID))
+        {
+            detail = "RemoveMember refused the change";
+            return "failed";
+        }
+
+        string okDetail = "removed " + playerUID + " from " + groupID;
+        if (wasLast && hadFlag)
+            okDetail = okDetail + "; last member, group dissolved and flag abandoned";
+        else if (wasLast)
+            okDetail = okDetail + "; last member, group dissolved; no flag was registered";
+        else if (wasLeader && m_Groups.Contains(groupID))
+            okDetail = okDetail + "; new leader " + m_Groups.Get(groupID).m_LeaderUID;
+        return AdminSaveResult(okDetail, detail);
+    }
+
+    // The group goes away and the flag stays in the world, abandoned, exactly as
+    // when the last member leaves. m_DestroyDeployedOnDissolve applies.
+    string AdminDissolveGroup(string groupID, out string detail)
+    {
+        detail = "";
+        if (m_GroupsLoadFailed)
+        {
+            detail = "groups did not load this session";
+            return "read_only";
+        }
+        if (!CanMutateGroups())
+        {
+            detail = "groups cannot change right now";
+            return "failed";
+        }
+        LFPG_GroupData group = m_Groups.Get(groupID);
+        if (!group)
+        {
+            detail = "no group " + groupID;
+            return "unknown_group";
+        }
+
+        int members = group.GetMemberCount();
+        bool hadFlag = GetGroupFlag(groupID) != null;
+        DissolveGroupAbandonFlag(groupID);
+        if (m_Groups.Contains(groupID))
+        {
+            detail = "DissolveGroup left the group in place";
+            return "failed";
+        }
+
+        string okDetail = "dissolved " + groupID + " (" + members.ToString() + " members)";
+        if (hadFlag)
+            okDetail = okDetail + "; flag abandoned";
+        else
+            okDetail = okDetail + "; no flag was registered";
+        return AdminSaveResult(okDetail, detail);
     }
 
     // ========================================================================
@@ -2018,6 +2160,47 @@ class LFPG_GroupManager
         LFPG_Log.Info(logMsg);
     }
 
+    // Dissolve and leave the flag in the world, abandoned: no group, 0 members,
+    // invite off, raise progress reset and its position cached as abandoned so
+    // new flags still cannot be placed next to it. Used when the last member
+    // leaves and by the admin channel.
+    void DissolveGroupAbandonFlag(string groupID)
+    {
+        // Capture the flag BEFORE dissolving: DissolveGroup -> UnregisterFlag
+        // clears m_GroupFlags.
+        LFPG_FlagBase abandonedFlag = GetGroupFlag(groupID);
+        vector abandonedPos = vector.Zero;
+        int abandonedTier = 1;
+        if (abandonedFlag)
+        {
+            abandonedPos = abandonedFlag.GetPosition();
+            abandonedTier = abandonedFlag.GetTier();
+        }
+
+        DissolveGroup(groupID);
+
+        // DissolveGroup returns early (load failed, shutting down): keep the flag.
+        if (!abandonedFlag || m_Groups.Contains(groupID))
+            return;
+
+        // FIX BUG2: the flag stays in the world without group or members.
+        abandonedFlag.SetGroupID("");
+        abandonedFlag.SetMemberCount(0);
+
+        // FIX AUDIT: no "Join Group" on a flag without owner.
+        abandonedFlag.DeactivateInviteMode();
+
+        // FIX AUDIT: the flag goes down visually and the ghost build zone goes off.
+        abandonedFlag.ResetRaiseProgress();
+
+        // Keep blocking new flags near it (IsPositionInTerritory).
+        UpdateFlagPositionCache(LFPG_ABANDONED_GROUP, abandonedPos, 0.0, abandonedTier);
+
+        string abandonMsg = "Flag abandoned at ";
+        abandonMsg = abandonMsg + abandonedPos.ToString();
+        LFPG_Log.Info(abandonMsg);
+    }
+
     // Anadir miembro
     bool AddMember(string groupID, string playerUID, string playerName)
     {
@@ -2122,44 +2305,8 @@ class LFPG_GroupManager
         // Si no quedan miembros -> manejar abandono
         if (group.GetMemberCount() <= 0)
         {
-            // Capturar referencia a la bandera ANTES de disolver
-            // (DissolveGroup llama UnregisterFlag que limpia m_GroupFlags)
-            LFPG_FlagBase abandonedFlag = GetGroupFlag(groupID);
-            vector abandonedPos = vector.Zero;
-            int abandonedTier = 1;
-            if (abandonedFlag)
-            {
-                abandonedPos = abandonedFlag.GetPosition();
-                abandonedTier = abandonedFlag.GetTier();
-            }
-
             SendGroupDissolved(playerUID, groupID);
-            DissolveGroup(groupID);
-
-            // FIX BUG2: Limpiar bandera abandonada y re-insertar en cache
-            // La bandera sigue en el mundo pero sin grupo ni miembros
-            if (abandonedFlag)
-            {
-                abandonedFlag.SetGroupID("");
-                abandonedFlag.SetMemberCount(0);
-
-                // FIX AUDIT: Desactivar invite mode si estaba activo
-                // Previene que otros jugadores vean "Join Group" en bandera sin dueno
-                abandonedFlag.DeactivateInviteMode();
-
-                // FIX AUDIT: Resetear raise progress - la bandera baja visualmente
-                // y la zona de construccion fantasma se desactiva
-                abandonedFlag.ResetRaiseProgress();
-
-                // Re-insertar posicion como ABANDONED para que IsPositionInTerritory
-                // siga bloqueando colocacion de nuevas banderas cerca
-                UpdateFlagPositionCache(LFPG_ABANDONED_GROUP, abandonedPos, 0.0, abandonedTier);
-
-                string abandonMsg = "Flag abandoned at ";
-                abandonMsg = abandonMsg + abandonedPos.ToString();
-                LFPG_Log.Info(abandonMsg);
-            }
-
+            DissolveGroupAbandonFlag(groupID);
             return true;
         }
 
