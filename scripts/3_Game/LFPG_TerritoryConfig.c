@@ -27,7 +27,9 @@
 //           and the per-tier counts are still read but unused since v7.
 // v7 -> v8: m_BatteryFlag. 0 (default): a T2 upgrades to the plain LFPG_Flag_T3;
 //           1: it upgrades to LFPG_Flag_T3_Electric (battery slot and LFPowerGrid).
-const int LFPG_CONFIG_VERSION = 8;
+// v8 -> v9: admin command channel (m_AdminQueueEnabled, m_AdminQueuePollSeconds).
+//           Off by default: absent keys keep it off.
+const int LFPG_CONFIG_VERSION = 9;
 
 // Decode a quoted JSON key with the engine, including escaped key names.
 class LFPG_ConfigKeyToken
@@ -141,6 +143,13 @@ class LFPG_TerritoryConfig
     int m_BatteryFlag;
     float m_BatteryDrainPerSecond;
     float m_PowerGridConsumption;
+
+    // --- Admin command channel (v9) ---
+    // File queue under $profile:SimpleGroup/admin/ for the admin panel (remove a member,
+    // dissolve a group). Fail-closed: false creates no folder and reads nothing.
+    // Poll period clamped to [2, 60] s. Contract: ADMIN-QUEUE.md v1.
+    bool m_AdminQueueEnabled;
+    int m_AdminQueuePollSeconds;
 
     // --- Timings ajustables (FIX M-2) ---
     int m_RpcThrottleMs;
@@ -257,6 +266,9 @@ class LFPG_TerritoryConfig
         m_BatteryDrainPerSecond = 0.01;
         m_PowerGridConsumption = 10.0;
 
+        m_AdminQueueEnabled = false;
+        m_AdminQueuePollSeconds = 5;
+
         // FIX M-2: Magic numbers movidos a config
         m_RpcThrottleMs = 500;
         m_PlayerSyncDelayMs = 2000;
@@ -359,6 +371,14 @@ class LFPG_TerritoryConfig
             m_ValidationTickSeconds = 10;
         if (m_ValidationTickSeconds > 600)
             m_ValidationTickSeconds = 600;
+
+        int previousAdminPoll = m_AdminQueuePollSeconds;
+        if (m_AdminQueuePollSeconds < 2)
+            m_AdminQueuePollSeconds = 2;
+        if (m_AdminQueuePollSeconds > 60)
+            m_AdminQueuePollSeconds = 60;
+        if (previousAdminPoll != m_AdminQueuePollSeconds)
+            LFPG_Log.Info("Config: m_AdminQueuePollSeconds clamped to " + m_AdminQueuePollSeconds.ToString());
 
         // Vehicle protection. The lifetime floor stays well above the longest
         // validation tick, which is what tops it up again.
@@ -613,6 +633,26 @@ class LFPG_TerritoryConfig
         return "$profile:SimpleGroup/groups.json.bak";
     }
 
+    static string GetAdminDir()
+    {
+        return "$profile:SimpleGroup/admin";
+    }
+
+    static string GetAdminInboxDir()
+    {
+        return "$profile:SimpleGroup/admin/inbox";
+    }
+
+    static string GetAdminOutboxDir()
+    {
+        return "$profile:SimpleGroup/admin/outbox";
+    }
+
+    static string GetAdminStatusPath()
+    {
+        return "$profile:SimpleGroup/admin/status.json";
+    }
+
     static string GetGroupsTmpPath()
     {
         return "$profile:SimpleGroup/groups.json.tmp";
@@ -795,6 +835,11 @@ class LFPG_TerritoryConfig
                 // Absent v8 key: the plain T3, as before the option existed for new flags.
                 if (keys.Find("m_BatteryFlag") < 0)
                     config.m_BatteryFlag = defaults.m_BatteryFlag;
+                // Absent v9 keys: the admin channel stays off.
+                if (keys.Find("m_AdminQueueEnabled") < 0)
+                    config.m_AdminQueueEnabled = defaults.m_AdminQueueEnabled;
+                if (keys.Find("m_AdminQueuePollSeconds") < 0)
+                    config.m_AdminQueuePollSeconds = defaults.m_AdminQueuePollSeconds;
             }
             else
             {
