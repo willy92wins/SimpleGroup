@@ -10,6 +10,11 @@
 
 modded class PlayerBase
 {
+    // Server only: identity data kept when the logout starts (the identity
+    // can be gone when it finishes). Used by the admin disconnect snapshot.
+    string m_LFPG_LogoutPlainId;
+    string m_LFPG_LogoutName;
+
     override void EEInit()
     {
         super.EEInit();

@@ -628,6 +628,16 @@ class LFPG_GroupManager
         m_AdminQueue.Poll();
     }
 
+    // SPEC-V2 §1.5: inventory snapshot of a live player when the logout
+    // finishes. Only with the channel enabled (fail-closed). Runs during
+    // shutdown too: the snapshot is what the panel shows after a restart.
+    void OnPlayerDisconnecting(PlayerBase player, string steam64, string playerName)
+    {
+        if (!m_Config || !m_Config.m_AdminQueueEnabled)
+            return;
+        LFPG_InventorySnapshot.WriteDisconnectSnapshot(player, steam64, playerName);
+    }
+
     bool IsGroupsLoadFailed()
     {
         return m_GroupsLoadFailed;

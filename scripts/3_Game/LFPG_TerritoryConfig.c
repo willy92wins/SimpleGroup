@@ -648,6 +648,11 @@ class LFPG_TerritoryConfig
         return "$profile:SimpleGroup/admin/outbox";
     }
 
+    static string GetAdminSnapshotsDir()
+    {
+        return "$profile:SimpleGroup/admin/snapshots";
+    }
+
     static string GetAdminStatusPath()
     {
         return "$profile:SimpleGroup/admin/status.json";

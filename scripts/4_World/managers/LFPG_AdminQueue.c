@@ -1,6 +1,6 @@
 // ============================================================================
 // LFPG_AdminQueue.c - 4_World/managers
-// File command channel for the admin panel (ADMIN-QUEUE.md, contract v1).
+// File command channel for the admin panel (ADMIN-QUEUE.md v1, SPEC-V2 §1 v2).
 //
 //   $profile:SimpleGroup/admin/inbox/<id>.json    panel writes, mod executes and deletes
 //   $profile:SimpleGroup/admin/outbox/<id>.json   mod writes the result
@@ -11,9 +11,19 @@
 // boot audit, so in those moments nothing here is touched.
 // ============================================================================
 
-const int LFPG_ADMIN_QUEUE_VERSION = 1;
+// Channel version in status.json. Orders of version 1 and 2 are accepted;
+// the outbox result echoes the version of the order.
+const int LFPG_ADMIN_QUEUE_VERSION = 2;
 const int LFPG_ADMIN_QUEUE_MAX_PER_POLL = 10;
 const int LFPG_ADMIN_ACTOR_MAX = 64;
+// Outbox size cap of the v2 contract (256 KB).
+const int LFPG_ADMIN_OUTBOX_MAX_BYTES = 262144;
+
+// v2: optional object. inventory_snapshot takes no arguments; the class
+// only gives the parser a place for the object.
+class LFPG_AdminArgs
+{
+};
 
 class LFPG_AdminOrder
 {
@@ -23,20 +33,14 @@ class LFPG_AdminOrder
     string m_GroupId;
     string m_PlayerUid;
     string m_Actor;
-};
-
-class LFPG_AdminResult
-{
-    int m_Version;
-    string m_Id;
-    string m_Result;
-    string m_Detail;
+    ref LFPG_AdminArgs m_Args;
 };
 
 class LFPG_AdminStatus
 {
     int m_Version;
     int m_PollSeconds;
+    ref array<string> m_Actions;
 };
 
 class LFPG_AdminQueue
@@ -127,6 +131,11 @@ class LFPG_AdminQueue
         LFPG_AdminStatus status = new LFPG_AdminStatus();
         status.m_Version = LFPG_ADMIN_QUEUE_VERSION;
         status.m_PollSeconds = 5;
+        // Only what this build executes; the panel enables buttons from it.
+        status.m_Actions = new array<string>;
+        status.m_Actions.Insert("remove_member");
+        status.m_Actions.Insert("dissolve_group");
+        status.m_Actions.Insert("inventory_snapshot");
         LFPG_TerritoryConfig cfg = m_Manager.GetConfig();
         if (cfg)
             status.m_PollSeconds = cfg.m_AdminQueuePollSeconds;
@@ -200,6 +209,8 @@ class LFPG_AdminQueue
 
         string detail = "";
         string result = "";
+        int resultVersion = LFPG_ADMIN_QUEUE_VERSION;
+        array<string> dataParts = null;
         string action = "";
         string groupId = "";
         string playerUid = "";
@@ -224,7 +235,7 @@ class LFPG_AdminQueue
             result = "bad_request";
             detail = "missing fields";
         }
-        else if (order.m_Version != LFPG_ADMIN_QUEUE_VERSION)
+        else if (order.m_Version != 1 && order.m_Version != 2)
         {
             result = "bad_request";
             detail = "unsupported m_Version " + order.m_Version.ToString();
@@ -236,6 +247,7 @@ class LFPG_AdminQueue
         }
         else
         {
+            resultVersion = order.m_Version;
             action = order.m_Action;
             groupId = order.m_GroupId;
             playerUid = order.m_PlayerUid;
@@ -243,7 +255,25 @@ class LFPG_AdminQueue
             if (actor.Length() > LFPG_ADMIN_ACTOR_MAX)
                 actor = actor.Substring(0, LFPG_ADMIN_ACTOR_MAX);
 
-            if (groupId == "")
+            if (action == "inventory_snapshot")
+            {
+                if (order.m_Version < 2)
+                {
+                    result = "bad_request";
+                    detail = "inventory_snapshot needs m_Version 2";
+                }
+                else if (!LFPG_InventorySnapshot.IsSteam64(playerUid))
+                {
+                    result = "bad_request";
+                    detail = "m_PlayerUid is not a Steam64";
+                }
+                else
+                {
+                    dataParts = new array<string>;
+                    result = RunInventorySnapshot(playerUid, dataParts, detail);
+                }
+            }
+            else if (groupId == "")
             {
                 result = "bad_request";
                 detail = "empty m_GroupId";
@@ -274,27 +304,99 @@ class LFPG_AdminQueue
         }
 
         // 5. Result first, then remove the order.
-        LFPG_AdminResult res = new LFPG_AdminResult();
-        res.m_Version = LFPG_ADMIN_QUEUE_VERSION;
-        res.m_Id = id;
-        res.m_Result = result;
-        res.m_Detail = detail;
-        string saveError = "";
-        if (!JsonFileLoader<LFPG_AdminResult>.SaveFile(outPath, res, saveError))
+        array<string> outParts = BuildResultParts(resultVersion, id, result, detail, dataParts);
+        if (LFPG_InventorySnapshot.PartsBytes(outParts) > LFPG_ADMIN_OUTBOX_MAX_BYTES)
+        {
+            int tooBig = LFPG_InventorySnapshot.PartsBytes(outParts);
+            result = "failed";
+            detail = "snapshot too large";
+            outParts = BuildResultParts(resultVersion, id, result, detail, null);
+            LFPG_Log.Info("Admin order " + id + ": result of " + tooBig.ToString() + " bytes is over the outbox cap");
+        }
+        if (!LFPG_InventorySnapshot.WriteParts(outPath, outParts))
         {
             // The order is deleted anyway: running it again would answer with a
             // misleading result. The panel times out to unknown and the admin checks.
-            LFPG_Log.Error("Admin order " + id + ": cannot write the outbox result (" + result + "): " + saveError);
+            LFPG_Log.Error("Admin order " + id + ": cannot write the outbox result (" + result + ")");
         }
         if (!DeleteFile(inPath))
             LFPG_Log.Error("Admin order " + id + ": cannot delete the inbox entry");
 
-        string logMsg = "Admin order " + id + " " + action + " group=" + groupId;
+        string logMsg = "Admin order " + id + " " + action;
+        if (groupId != "")
+            logMsg = logMsg + " group=" + groupId;
         if (playerUid != "")
             logMsg = logMsg + " uid=" + playerUid;
         logMsg = logMsg + " by " + actor + ": " + result;
         if (detail != "")
             logMsg = logMsg + " (" + detail + ")";
         LFPG_Log.Info(logMsg);
+    }
+    // {"m_Version":..,"m_Id":..,"m_Result":..,"m_Detail":..[,"m_Data":..]}
+    protected array<string> BuildResultParts(int version, string id, string result, string detail, array<string> dataParts)
+    {
+        array<string> parts = new array<string>;
+        string head = "{\"m_Version\":" + version.ToString();
+        head = head + ",\"m_Id\":" + LFPG_InventorySnapshot.JsonString(id);
+        head = head + ",\"m_Result\":" + LFPG_InventorySnapshot.JsonString(result);
+        head = head + ",\"m_Detail\":" + LFPG_InventorySnapshot.JsonString(detail);
+        if (dataParts && dataParts.Count() > 0)
+        {
+            parts.Insert(head + ",\"m_Data\":");
+            int count = dataParts.Count();
+            int i;
+            for (i = 0; i < count; i = i + 1)
+            {
+                parts.Insert(dataParts[i]);
+            }
+            parts.Insert("}");
+        }
+        else
+        {
+            parts.Insert(head + "}");
+        }
+        return parts;
+    }
+
+    // SPEC-V2 §1.1 and §1.5: live snapshot when connected, else the snapshot
+    // saved at disconnect, else not_online. Fills dataParts only on ok.
+    protected string RunInventorySnapshot(string steam64, array<string> dataParts, out string detail)
+    {
+        PlayerBase player = LFPG_InventorySnapshot.FindOnlinePlayer(steam64);
+        if (player)
+        {
+            if (!player.IsAlive())
+            {
+                detail = "player is dead";
+                return "not_alive";
+            }
+            string playerName = "";
+            PlayerIdentity identity = player.GetIdentity();
+            if (identity)
+                playerName = identity.GetName();
+            LFPG_InventorySnapshot snap = new LFPG_InventorySnapshot();
+            snap.Build(player, steam64, playerName, "live");
+            dataParts.InsertAll(snap.GetParts());
+            detail = "items=" + snap.GetItemCount().ToString();
+            if (snap.IsTruncated())
+                detail = detail + ", truncated";
+            return "ok";
+        }
+
+        string snapPath = LFPG_InventorySnapshot.SnapshotPath(steam64);
+        if (!FileExist(snapPath))
+        {
+            detail = "player is not connected and has no disconnect snapshot";
+            return "not_online";
+        }
+        string raw = "";
+        if (!LFPG_GroupsStorage.ReadText(snapPath, raw) || raw.Length() < 2 || raw.Substring(0, 1) != "{")
+        {
+            detail = "cannot read the disconnect snapshot";
+            return "failed";
+        }
+        dataParts.Insert(raw);
+        detail = "disconnect snapshot";
+        return "ok";
     }
 };
