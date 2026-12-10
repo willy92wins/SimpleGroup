@@ -23,15 +23,23 @@ modded class MissionServer
         LFPG_Log.Info("MissionServer initialized.");
     }
 
-    // SPEC-V2 §1.5: a character created here is not the one the queued admin
-    // edits were addressed to (missionserver.c:569; a saved character comes
-    // through OnClientReadyEvent instead).
-    override PlayerBase OnClientNewEvent(PlayerIdentity identity, vector pos, ParamsReadContext ctx)
+    // SPEC-V2 §1.5: only a character loaded from the database is the one the
+    // queued admin edits were addressed to (missionserver.c:619 ready, :653
+    // reconnect during logout). Marked before super, so a mission or mod
+    // that throws inside these events cannot hide it; a new character
+    // (OnClientNewEvent, :569) stays unmarked even if that event throws.
+    override void OnClientReadyEvent(PlayerIdentity identity, PlayerBase player)
     {
-        PlayerBase created = super.OnClientNewEvent(identity, pos, ctx);
-        if (created)
-            created.m_LFPG_NewCharacter = true;
-        return created;
+        if (player)
+            player.m_LFPG_SavedCharacter = true;
+        super.OnClientReadyEvent(identity, player);
+    }
+
+    override void OnClientReconnectEvent(PlayerIdentity identity, PlayerBase player)
+    {
+        if (player)
+            player.m_LFPG_SavedCharacter = true;
+        super.OnClientReconnectEvent(identity, player);
     }
 
     // Identity can already be gone when PlayerDisconnected runs, so its

@@ -858,7 +858,7 @@ class LFPG_AdminQueue
             result = "bad_request";
             detail = "pending order does not match its file";
         }
-        else if (player.m_LFPG_NewCharacter)
+        else if (!player.m_LFPG_SavedCharacter)
         {
             result = "not_found";
             detail = "character changed";
