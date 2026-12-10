@@ -216,10 +216,12 @@ class LFPG_InventoryEdit
         int c;
         for (c = 0; c < cargoCount; c = c + 1)
         {
-            int itemRow;
-            int itemCol;
-            if (!cargo.GetItemRowCol(c, itemRow, itemCol))
-                continue;
+            // The bool GetItemRowCol returns is undocumented (cargo.c:42-46)
+            // and was false for valid items in DayZDiag 1.30; the snapshot
+            // ignores it too, so the row/col compared here are the same.
+            int itemRow = -1;
+            int itemCol = -1;
+            cargo.GetItemRowCol(c, itemRow, itemCol);
             if (itemRow == row && itemCol == col)
                 return cargo.GetItem(c);
         }
