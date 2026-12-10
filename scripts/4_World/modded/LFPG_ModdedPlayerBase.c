@@ -14,6 +14,10 @@ modded class PlayerBase
     // can be gone when it finishes). Used by the admin disconnect snapshot.
     string m_LFPG_LogoutPlainId;
     string m_LFPG_LogoutName;
+    // Server only: set when this character was created by OnClientNewEvent
+    // (no saved character: first spawn, respawn after death, wipe). Queued
+    // admin edits addressed by path to the old character end in not_found.
+    bool m_LFPG_NewCharacter;
 
     override void EEInit()
     {

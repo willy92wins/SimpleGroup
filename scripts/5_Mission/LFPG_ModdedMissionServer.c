@@ -23,6 +23,17 @@ modded class MissionServer
         LFPG_Log.Info("MissionServer initialized.");
     }
 
+    // SPEC-V2 §1.5: a character created here is not the one the queued admin
+    // edits were addressed to (missionserver.c:569; a saved character comes
+    // through OnClientReadyEvent instead).
+    override PlayerBase OnClientNewEvent(PlayerIdentity identity, vector pos, ParamsReadContext ctx)
+    {
+        PlayerBase created = super.OnClientNewEvent(identity, pos, ctx);
+        if (created)
+            created.m_LFPG_NewCharacter = true;
+        return created;
+    }
+
     // Identity can already be gone when PlayerDisconnected runs, so its
     // Steam64 and name are kept on the player when the logout starts.
     override void OnClientDisconnectedEvent(PlayerIdentity identity, PlayerBase player, int logoutTime, bool authFailed)

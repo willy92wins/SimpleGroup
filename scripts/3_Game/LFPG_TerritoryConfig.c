@@ -653,6 +653,12 @@ class LFPG_TerritoryConfig
         return "$profile:SimpleGroup/admin/snapshots";
     }
 
+    // SPEC-V2 §1.5: edits for a disconnected player, pending/<steam64>/<id>.json.
+    static string GetAdminPendingDir()
+    {
+        return "$profile:SimpleGroup/admin/pending";
+    }
+
     static string GetAdminStatusPath()
     {
         return "$profile:SimpleGroup/admin/status.json";
