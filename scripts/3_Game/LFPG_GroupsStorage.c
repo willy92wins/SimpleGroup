@@ -43,9 +43,12 @@ class LFPG_GroupsStorage
                 int octet = block.Get(i).ToAscii();
                 if (octet < 0)
                     octet = octet + 256;
-                a = (a + octet) % 65521;
-                b = (b + a) % 65521;
+                a = a + octet;
+                b = b + a;
             }
+            // Defer modulo per 512-byte block: worst-case a <= 196080, b <= 67100400 < 2147483647 (signed 32-bit max).
+            a = a % 65521;
+            b = b % 65521;
         }
         return "adler32:" + b.ToString() + ":" + a.ToString();
     }
