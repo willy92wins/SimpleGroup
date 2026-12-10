@@ -229,7 +229,7 @@ class LFPG_InventorySnapshot
             EntityAI att = playerInv.GetAttachmentFromIndex(a);
             if (!att)
                 continue;
-            string attSlot = SlotNameOf(att);
+            string attSlot = SlotNameOf(player, att);
             string attPath = "{\"slot\":" + JsonString(attSlot) + "}";
             string attJson = ItemJson(att, attPath, attSlot, 1);
             if (attJson == "")
@@ -243,8 +243,20 @@ class LFPG_InventorySnapshot
         m_Parts.Insert("],\"truncated\":" + JsonBool(m_Truncated) + "}");
     }
 
-    protected static string SlotNameOf(EntityAI item)
+    // Slot of an attachment, looked up from its parent: the item's own
+    // inventory location gives no slot under a weapon held in hands
+    // (measured in DayZDiag 1.30). The location is only the fallback.
+    protected static string SlotNameOf(EntityAI parent, EntityAI item)
     {
+        GameInventory parentInv = parent.GetInventory();
+        int slotCount = parentInv.GetAttachmentSlotsCount();
+        int s;
+        for (s = 0; s < slotCount; s = s + 1)
+        {
+            int parentSlot = parentInv.GetAttachmentSlotId(s);
+            if (parentInv.FindAttachment(parentSlot) == item)
+                return InventorySlots.GetSlotName(parentSlot);
+        }
         InventoryLocation loc = new InventoryLocation;
         if (!item.GetInventory().GetCurrentInventoryLocation(loc))
             return "";
@@ -339,7 +351,7 @@ class LFPG_InventorySnapshot
             EntityAI att = inv.GetAttachmentFromIndex(a);
             if (!att)
                 continue;
-            string attSlot = SlotNameOf(att);
+            string attSlot = SlotNameOf(item, att);
             string attPath = pathItems + ",{\"slot\":" + JsonString(attSlot) + "}";
             string attJson = ItemJson(att, attPath, attSlot, depth + 1);
             if (attJson == "")
