@@ -112,6 +112,8 @@ class LFPG_FlagKit_T1 extends ItemBase
         if (!CanBePlaced(player, position))
         {
             mgr.SendErrorToPlayer(identity, pb, "#STR_LFPG_ERR_TERRITORY_BLOCKED");
+            string blockedUID = identity.GetPlainId();
+            mgr.RecordBuildBlocked(blockedUID, mgr.GetPlayerGroupID(blockedUID), "flag", LFPG_BLOCK_NONE);
             return;
         }
 
@@ -133,6 +135,7 @@ class LFPG_FlagKit_T1 extends ItemBase
             flag.SetSkipDissolveOnDelete();
             GetGame().ObjectDelete(flag);
             mgr.SendErrorToPlayer(identity, pb, "#STR_LFPG_ERR_TERRITORY_BLOCKED");
+            mgr.RecordBuildBlocked(playerUID, mgr.GetPlayerGroupID(playerUID), "flag", LFPG_BLOCK_NONE);
             return;
         }
 

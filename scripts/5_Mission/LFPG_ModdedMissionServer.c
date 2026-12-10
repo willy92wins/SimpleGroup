@@ -87,6 +87,8 @@ modded class MissionServer
             // Vehicle keys were captured from live vehicles during the session;
             // nothing is resolved from entities here.
             mgr.SaveVehicleQueuesIfDirty();
+            // Events buffered since the last poll, the final save's included.
+            mgr.FlushEventsOnShutdown();
         }
 
         LFPG_GroupManager.Destroy();

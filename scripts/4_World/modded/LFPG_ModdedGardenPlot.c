@@ -65,6 +65,7 @@ class LFPG_GardenPlotGate
         {
             LFPG_Log.Error("Unauthorized GardenPlot by " + playerUID + " - no group. Deleting.");
             mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_NO_GROUP));
+            mgr.RecordBuildBlocked(playerUID, groupID, "garden", LFPG_BLOCK_NO_GROUP);
             GetGame().ObjectDelete(plot);
             return;
         }
@@ -74,6 +75,7 @@ class LFPG_GardenPlotGate
         {
             LFPG_Log.Error("GardenPlot outside zone by " + playerUID + ". Deleting.");
             mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_OUTSIDE_ZONE));
+            mgr.RecordBuildBlocked(playerUID, groupID, "garden", LFPG_BLOCK_OUTSIDE_ZONE);
             GetGame().ObjectDelete(plot);
             return;
         }
@@ -83,6 +85,7 @@ class LFPG_GardenPlotGate
         {
             LFPG_Log.Error("GardenPlot in other territory by " + playerUID + ". Deleting.");
             mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_OTHER_TERRITORY));
+            mgr.RecordBuildBlocked(playerUID, groupID, "garden", LFPG_BLOCK_OTHER_TERRITORY);
             GetGame().ObjectDelete(plot);
             return;
         }
@@ -94,6 +97,7 @@ class LFPG_GardenPlotGate
             {
                 LFPG_Log.Error("Garden limit reached for group " + groupID);
                 mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_GARDEN_LIMIT));
+                mgr.RecordBuildBlocked(playerUID, groupID, "garden", LFPG_BLOCK_GARDEN_LIMIT);
                 GetGame().ObjectDelete(plot);
                 return;
             }
@@ -109,6 +113,7 @@ class LFPG_GardenPlotGate
             {
                 LFPG_Log.Error("Deploy limit reached for plot-as-furniture: " + groupID);
                 mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_DEPLOY_LIMIT));
+                mgr.RecordBuildBlocked(playerUID, groupID, "garden", LFPG_BLOCK_DEPLOY_LIMIT);
                 GetGame().ObjectDelete(plot);
                 return;
             }

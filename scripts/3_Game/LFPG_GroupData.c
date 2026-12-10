@@ -52,6 +52,10 @@ class LFPG_GroupData
     int m_DeployedCount;
     int m_GardenPlotCount;
     vector m_FlagPosition;
+    // Unix seconds (UTC) at which the flag vanishes if nobody refreshes it; 0 = no
+    // registered flag or unknown. Written by the manager on every save, read by the
+    // admin panel (SPEC-V2 §4); the mod never reads it back.
+    int m_FlagExpiresAt;
 
     // --- Campos runtime-only (NO se guardan en JSON) ---
     [NonSerialized()]
@@ -76,6 +80,7 @@ class LFPG_GroupData
         m_DeployedCount = 0;
         m_GardenPlotCount = 0;
         m_FlagPosition = vector.Zero;
+        m_FlagExpiresAt = 0;
         m_FlagNetLow = 0;
         m_FlagNetHigh = 0;
         m_DeployedItemNames = new array<string>;

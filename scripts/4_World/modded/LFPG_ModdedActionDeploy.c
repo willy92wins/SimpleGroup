@@ -54,7 +54,15 @@ modded class ActionDeployObject
                     if (!kitMgr.CanMutateGroups())
                         kitMgr.SendGroupsUnavailable(action_data.m_Player);
                     else
-                        kitMgr.SendErrorToPlayer(action_data.m_Player.GetIdentity(), action_data.m_Player, "#STR_LFPG_ERR_TERRITORY_BLOCKED");
+                    {
+                        PlayerIdentity kitIdentity = action_data.m_Player.GetIdentity();
+                        kitMgr.SendErrorToPlayer(kitIdentity, action_data.m_Player, "#STR_LFPG_ERR_TERRITORY_BLOCKED");
+                        if (kitIdentity)
+                        {
+                            string kitUID = kitIdentity.GetPlainId();
+                            kitMgr.RecordBuildBlocked(kitUID, kitMgr.GetPlayerGroupID(kitUID), "flag", LFPG_BLOCK_NONE);
+                        }
+                    }
                 }
                 return;
             }

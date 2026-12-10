@@ -86,12 +86,19 @@ class LFPG_GroupManager
     // vencimiento a 10 s desde que se registro, como hacia Timer.Run al insertar.
     static const float LFPG_BATTERY_SCHED_SEC = 1.0;
     static const int LFPG_BATTERY_DRAIN_PERIOD_MS = 10000;
+    // See FlagExpiryDrifted.
+    static const int LFPG_FLAG_EXPIRY_DRIFT_SECONDS = 3600;
     protected ref Timer m_BatteryTickTimer;
 
     // Admin command channel (ADMIN-QUEUE.md v1). Both stay null unless
     // m_AdminQueueEnabled: no folder, no file read, no timer.
     protected ref LFPG_AdminQueue m_AdminQueue;
     protected ref Timer m_AdminQueueTimer;
+    // Event log (SPEC-V2 §3). Null unless m_EventsEnabled; flushed by the same
+    // timer as the channel, which also runs when only the event log is on.
+    protected ref LFPG_EventLog m_EventLog;
+    // Why the last SaveGroups attempt failed; empty when it did not fail.
+    protected string m_LastSaveError;
 
     // T3 con bateria drenando, independiente de grupos: incluye banderas
     // abandonadas, pendientes y las de grupos disueltos. Refs debiles: una
@@ -302,13 +309,27 @@ class LFPG_GroupManager
         m_BatteryTickTimer = new Timer(CALL_CATEGORY_GAMEPLAY);
         m_BatteryTickTimer.Run(LFPG_BATTERY_SCHED_SEC, this, "OnBatteryTick", null, true);
 
-        // Admin command channel: its own Timer, not the validation tick.
-        if (m_Config.m_AdminQueueEnabled)
+        // Event log: memory only until the poll timer below writes it.
+        if (m_Config.m_EventsEnabled)
         {
-            m_AdminQueue = new LFPG_AdminQueue(this);
+            m_EventLog = new LFPG_EventLog(this);
+            LFPG_Log.Info("Event log: enabled in " + LFPG_TerritoryConfig.GetEventsDir());
+        }
+        else
+        {
+            LFPG_Log.Info("Event log: disabled");
+        }
+
+        // Admin command channel and event log share one Timer, not the validation tick.
+        if (m_Config.m_AdminQueueEnabled || m_Config.m_EventsEnabled)
+        {
             m_AdminQueueTimer = new Timer(CALL_CATEGORY_GAMEPLAY);
             float adminPollSec = m_Config.m_AdminQueuePollSeconds;
             m_AdminQueueTimer.Run(adminPollSec, this, "OnAdminQueueTick", null, true);
+        }
+        if (m_Config.m_AdminQueueEnabled)
+        {
+            m_AdminQueue = new LFPG_AdminQueue(this);
             string adminMsg = "Admin queue: enabled, poll every ";
             adminMsg = adminMsg + m_Config.m_AdminQueuePollSeconds.ToString();
             adminMsg = adminMsg + " s in ";
@@ -623,9 +644,29 @@ class LFPG_GroupManager
     // ========================================================================
     void OnAdminQueueTick()
     {
-        if (m_IsShuttingDown || !m_BootAuditDone || !m_AdminQueue)
+        if (m_IsShuttingDown || !m_BootAuditDone)
             return;
-        m_AdminQueue.Poll();
+        if (m_AdminQueue)
+            m_AdminQueue.Poll();
+        if (m_EventLog)
+            m_EventLog.Flush();
+    }
+
+    // A placement the server refused (SPEC-V2 §3 build_blocked). Memory only;
+    // nothing at all without the event log.
+    void RecordBuildBlocked(string playerUID, string groupID, string kind, int reason)
+    {
+        if (!m_EventLog)
+            return;
+        m_EventLog.RecordBuildBlocked(playerUID, groupID, kind, reason);
+    }
+
+    // Last write of the event log, after the final save of the shutdown, so a
+    // save_failed of that save still reaches the panel.
+    void FlushEventsOnShutdown()
+    {
+        if (m_EventLog)
+            m_EventLog.Flush();
     }
 
     // SPEC-V2 §1.5: inventory snapshot of a live player when the logout
@@ -900,6 +941,11 @@ class LFPG_GroupManager
                 j = j + 1;
             }
         }
+
+        // m_FlagExpiresAt is stamped on every save; with the event log on, a
+        // drift of an hour or more forces one so the panel sees fresh values.
+        if (!m_IsDirty && m_EventLog && FlagExpiryDrifted())
+            MarkDirty();
 
         // FIX M2: Flush saves diferidos de counters
         if (m_IsDirty)
@@ -3755,6 +3801,59 @@ class LFPG_GroupManager
         return DeleteFile(path);
     }
 
+    // Unix second at which the group's flag vanishes if nobody raises it again
+    // (groups.json m_FlagExpiresAt, SPEC-V2 §4). While raised: the raise time left
+    // (tier decay) plus the CE lifetime MaintainRegisteredFlagLifetimes keeps full
+    // until it lowers. Lowered: the CE lifetime left. A powered T3 does not decay;
+    // it reports as if the power stopped now. The decay clock only runs while the
+    // server runs, so downtime moves the real moment later. 0 = no registered flag.
+    protected int ComputeFlagExpiresAt(string groupID, int nowUnix)
+    {
+        LFPG_FlagBase flag;
+        if (!m_GroupFlags.Find(groupID, flag))
+            return 0;
+        if (!flag || !IsOwnedRegisteredFlag(flag))
+            return 0;
+        float secondsLeft = 0.0;
+        float progress = flag.ComputeCurrentRaiseProgress();
+        if (progress > 0.0)
+        {
+            float tierDuration = GetCachedTierDuration(flag.GetTier());
+            secondsLeft = progress * tierDuration + LFPG_FlagBase.LFPG_GROUP_FLAG_LIFETIME;
+        }
+        else
+        {
+            secondsLeft = flag.GetLifetime();
+        }
+        if (secondsLeft <= 0.0)
+            return 0;
+        int left = Math.Floor(secondsLeft);
+        return nowUnix + left;
+    }
+
+    // True when some group's saved m_FlagExpiresAt is off by an hour or more:
+    // a raise, a lowering, power or the end of the decay. The panel rule works
+    // in hours (flag_expiry_hours), so a smaller drift does not justify a save.
+    protected bool FlagExpiryDrifted()
+    {
+        int nowUnix = LFPG_EventLog.UnixNow();
+        int count = m_Groups.Count();
+        int i;
+        for (i = 0; i < count; i = i + 1)
+        {
+            LFPG_GroupData group = m_Groups.GetElement(i);
+            if (!group)
+                continue;
+            int expected = ComputeFlagExpiresAt(group.m_GroupID, nowUnix);
+            int drift = expected - group.m_FlagExpiresAt;
+            if (drift < 0)
+                drift = -drift;
+            if (drift >= LFPG_FLAG_EXPIRY_DRIFT_SECONDS)
+                return true;
+        }
+        return false;
+    }
+
     bool SaveGroupsIfDirty()
     {
         if (!m_IsDirty)
@@ -3762,7 +3861,31 @@ class LFPG_GroupManager
         return SaveGroups();
     }
 
+    // Every caller goes through here: a failure with a reason becomes one
+    // save_failed event (SPEC-V2 §3). Load-failed sessions and saves before the
+    // boot audit return false with no reason and no event.
     bool SaveGroups()
+    {
+        m_LastSaveError = "";
+        bool saved = SaveGroupsImpl();
+        if (m_EventLog)
+        {
+            if (saved)
+                m_EventLog.RecordSaveOk();
+            else if (m_LastSaveError != "")
+                m_EventLog.RecordSaveFailed(m_LastSaveError);
+        }
+        return saved;
+    }
+
+    protected bool SaveFailed(string reason)
+    {
+        LFPG_Log.Error(reason);
+        m_LastSaveError = reason;
+        return false;
+    }
+
+    protected bool SaveGroupsImpl()
     {
         // Failed-load sessions never write ANY groups file, including .session.
         if (m_GroupsLoadFailed)
@@ -3777,19 +3900,20 @@ class LFPG_GroupManager
         // Copiar grupos al array
         int i;
         int count = m_Groups.Count();
+        int nowUnix = LFPG_EventLog.UnixNow();
         for (i = 0; i < count; i = i + 1)
         {
             LFPG_GroupData group = m_Groups.GetElement(i);
             if (group)
             {
+                group.m_FlagExpiresAt = ComputeFlagExpiresAt(group.m_GroupID, nowUnix);
                 fileData.m_Groups.Insert(group);
             }
         }
 
         if (!ValidateGroupsData(fileData))
         {
-            LFPG_Log.Error("SaveGroups: inconsistent in-memory groups; save refused.");
-            return false;
+            return SaveFailed("SaveGroups: inconsistent in-memory groups; save refused.");
         }
 
         string tmpPath = LFPG_TerritoryConfig.GetGroupsTmpPath();
@@ -3798,16 +3922,14 @@ class LFPG_GroupManager
 
         if (IsFutureGroupsFile(finalPath) || IsFutureGroupsFile(tmpPath) || IsFutureGroupsFile(bakPath))
         {
-            LFPG_Log.Error("SaveGroups: newer groups format found. Save paused; dirty state retained.");
-            return false;
+            return SaveFailed("SaveGroups: newer groups format found. Save paused; dirty state retained.");
         }
 
         int diskCount;
         bool finalInvalid = FileExist(finalPath) && !ReadGroupsFile(finalPath, diskCount);
         if (finalInvalid && !m_HasVerifiedGroupsTmp)
         {
-            LFPG_Log.Error("SaveGroups: final unreadable/invalid. Save paused; dirty state retained.");
-            return false;
+            return SaveFailed("SaveGroups: final unreadable/invalid. Save paused; dirty state retained.");
         }
         string legacySource = finalPath;
         if (!FileExist(legacySource))
@@ -3817,8 +3939,7 @@ class LFPG_GroupManager
         // to rotate may prevent completing it.
         if (!finalInvalid && !m_HasVerifiedGroupsTmp && !LFPG_GroupsStorage.PreserveLegacy(legacySource, finalPath + ".pre-v2"))
         {
-            LFPG_Log.Error("SaveGroups: cannot preserve v1 migration backup. Save refused.");
-            return false;
+            return SaveFailed("SaveGroups: cannot preserve v1 migration backup. Save refused.");
         }
 
         // Finish a previous verified write before reusing tmp. Otherwise a
@@ -3844,15 +3965,13 @@ class LFPG_GroupManager
         {
             string err1 = "SaveGroups: SaveFile to tmp failed: ";
             err1 = err1 + saveError;
-            LFPG_Log.Error(err1);
-            return false;
+            return SaveFailed(err1);
         }
 
         // 2. Re-read the complete payload before touching final/backup.
         if (!GroupsFileMatches(tmpPath, fileData))
         {
-            LFPG_Log.Error("SaveGroups: tmp payload mismatch. Rotation aborted.");
-            return false;
+            return SaveFailed("SaveGroups: tmp payload mismatch. Rotation aborted.");
         }
         m_HasVerifiedGroupsTmp = true;
 
@@ -3891,8 +4010,7 @@ class LFPG_GroupManager
             {
                 if (!MoveAside(finalPath, ".corrupt"))
                 {
-                    LFPG_Log.Error("SaveGroups: final does not verify and cannot be moved aside. Rotation aborted.");
-                    return false;
+                    return SaveFailed("SaveGroups: final does not verify and cannot be moved aside. Rotation aborted.");
                 }
                 LFPG_Log.Error("SaveGroups: final did not verify; backup kept, final moved to groups.json.corrupt.");
             }
@@ -3906,22 +4024,19 @@ class LFPG_GroupManager
             {
                 if (!DeleteFile(finalPath))
                 {
-                    LFPG_Log.Error("SaveGroups: cannot delete final before retry. Rotation aborted.");
-                    return false;
+                    return SaveFailed("SaveGroups: cannot delete final before retry. Rotation aborted.");
                 }
             }
             if (!CopyFile(tmpPath, finalPath))
             {
-                LFPG_Log.Error("SaveGroups: cannot promote tmp to final. Verified tmp retained.");
-                return false;
+                return SaveFailed("SaveGroups: cannot promote tmp to final. Verified tmp retained.");
             }
         }
 
         // CopyFile success alone is not proof of a complete destination.
         if (!GroupsFileMatches(finalPath, fileData))
         {
-            LFPG_Log.Error("SaveGroups: final payload mismatch. Verified tmp retained; save will retry.");
-            return false;
+            return SaveFailed("SaveGroups: final payload mismatch. Verified tmp retained; save will retry.");
         }
 
         m_HasVerifiedGroupsTmp = false;
@@ -3933,7 +4048,7 @@ class LFPG_GroupManager
         // Bounded to one retry: final now matches pendingData even if removing
         // tmp failed, so the next call writes the current in-memory state.
         if (retryPending)
-            return SaveGroups();
+            return SaveGroupsImpl();
         m_IsDirty = false;
         return true;
     }
