@@ -20,12 +20,30 @@ class LFPG_InventorySnapshot
     protected ref array<string> m_Parts;
     protected int m_Items;
     protected bool m_Truncated;
+    // V2b: an item just removed with DeleteSafe() (entityai.c:791) can still
+    // be in the hierarchy until its juncture runs; the snapshot leaves it out.
+    protected EntityAI m_Skip;
 
     void LFPG_InventorySnapshot()
     {
         m_Parts = new array<string>;
         m_Items = 0;
         m_Truncated = false;
+        m_Skip = null;
+    }
+
+    void SetSkip(EntityAI item)
+    {
+        m_Skip = item;
+    }
+
+    protected bool IsSkipped(EntityAI item)
+    {
+        if (!item)
+            return true;
+        if (m_Skip && item == m_Skip)
+            return true;
+        return item.IsSetForDeletion();
     }
 
     array<string> GetParts()
@@ -120,6 +138,31 @@ class LFPG_InventorySnapshot
         return stamp;
     }
 
+    // Seconds since 1970-01-01 UTC (days-from-civil). Fits an int until 2038.
+    static int UtcEpoch()
+    {
+        int year;
+        int month;
+        int day;
+        int hour;
+        int minute;
+        int second;
+        GetYearMonthDayUTC(year, month, day);
+        GetHourMinuteSecondUTC(hour, minute, second);
+        int y = year;
+        if (month <= 2)
+            y = y - 1;
+        int era = y / 400;
+        int yoe = y - era * 400;
+        int mp = month + 9;
+        if (month > 2)
+            mp = month - 3;
+        int doy = (153 * mp + 2) / 5 + day - 1;
+        int doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        int days = era * 146097 + doe - 719468;
+        return days * 86400 + hour * 3600 + minute * 60 + second;
+    }
+
     static int PartsBytes(array<string> parts)
     {
         int total = 0;
@@ -209,7 +252,7 @@ class LFPG_InventorySnapshot
 
         string handsJson = "null";
         EntityAI inHands = player.GetHumanInventory().GetEntityInHands();
-        if (inHands)
+        if (inHands && !IsSkipped(inHands))
         {
             string handsItem = ItemJson(inHands, "{\"hands\":true}", "", 1);
             if (handsItem != "")
@@ -227,7 +270,7 @@ class LFPG_InventorySnapshot
         for (a = 0; a < attCount; a = a + 1)
         {
             EntityAI att = playerInv.GetAttachmentFromIndex(a);
-            if (!att)
+            if (IsSkipped(att))
                 continue;
             string attSlot = SlotNameOf(player, att);
             string attPath = "{\"slot\":" + JsonString(attSlot) + "}";
@@ -246,7 +289,7 @@ class LFPG_InventorySnapshot
     // Slot of an attachment, looked up from its parent: the item's own
     // inventory location gives no slot under a weapon held in hands
     // (measured in DayZDiag 1.30). The location is only the fallback.
-    protected static string SlotNameOf(EntityAI parent, EntityAI item)
+    static string SlotNameOf(EntityAI parent, EntityAI item)
     {
         GameInventory parentInv = parent.GetInventory();
         int slotCount = parentInv.GetAttachmentSlotsCount();
@@ -317,7 +360,7 @@ class LFPG_InventorySnapshot
             for (c = 0; c < cargoCount && canDescend; c = c + 1)
             {
                 EntityAI cargoItem = cargo.GetItem(c);
-                if (!cargoItem)
+                if (IsSkipped(cargoItem))
                     continue;
                 int row;
                 int col;
@@ -349,7 +392,7 @@ class LFPG_InventorySnapshot
         for (a = 0; a < attCount && canDescend; a = a + 1)
         {
             EntityAI att = inv.GetAttachmentFromIndex(a);
-            if (!att)
+            if (IsSkipped(att))
                 continue;
             string attSlot = SlotNameOf(item, att);
             string attPath = pathItems + ",{\"slot\":" + JsonString(attSlot) + "}";
