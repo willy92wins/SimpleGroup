@@ -141,6 +141,7 @@ modded class BaseBuildingBase
         {
             LFPG_Log.Error("Unauthorized build by " + playerUID + " - no group. Deleting.");
             mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_NO_GROUP));
+            mgr.RecordBuildBlocked(playerUID, groupID, "build", LFPG_BLOCK_NO_GROUP);
             GetGame().ObjectDelete(this);
             return;
         }
@@ -149,6 +150,7 @@ modded class BaseBuildingBase
         {
             LFPG_Log.Error("Build outside zone by " + playerUID + ". Deleting.");
             mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_OUTSIDE_ZONE));
+            mgr.RecordBuildBlocked(playerUID, groupID, "build", LFPG_BLOCK_OUTSIDE_ZONE);
             GetGame().ObjectDelete(this);
             return;
         }
@@ -158,6 +160,7 @@ modded class BaseBuildingBase
         {
             LFPG_Log.Error("Build in other territory by " + playerUID + ". Deleting.");
             mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_OTHER_TERRITORY));
+            mgr.RecordBuildBlocked(playerUID, groupID, "build", LFPG_BLOCK_OTHER_TERRITORY);
             GetGame().ObjectDelete(this);
             return;
         }
@@ -166,6 +169,7 @@ modded class BaseBuildingBase
         {
             LFPG_Log.Error("Deploy limit reached for group " + groupID);
             mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_DEPLOY_LIMIT));
+            mgr.RecordBuildBlocked(playerUID, groupID, "build", LFPG_BLOCK_DEPLOY_LIMIT);
             GetGame().ObjectDelete(this);
             return;
         }

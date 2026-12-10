@@ -115,6 +115,7 @@ modded class ItemBase
         {
             LFPG_Log.Error("Unauthorized ItemBase build by " + playerUID + " - no group. Deleting.");
             mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_NO_GROUP));
+            mgr.RecordBuildBlocked(playerUID, groupID, "deploy", LFPG_BLOCK_NO_GROUP);
             GetGame().ObjectDelete(this);
             return;
         }
@@ -123,6 +124,7 @@ modded class ItemBase
         {
             LFPG_Log.Error("ItemBase build outside zone by " + playerUID + ". Deleting.");
             mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_OUTSIDE_ZONE));
+            mgr.RecordBuildBlocked(playerUID, groupID, "deploy", LFPG_BLOCK_OUTSIDE_ZONE);
             GetGame().ObjectDelete(this);
             return;
         }
@@ -132,6 +134,7 @@ modded class ItemBase
         {
             LFPG_Log.Error("ItemBase build in other territory by " + playerUID + ". Deleting.");
             mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_OTHER_TERRITORY));
+            mgr.RecordBuildBlocked(playerUID, groupID, "deploy", LFPG_BLOCK_OTHER_TERRITORY);
             GetGame().ObjectDelete(this);
             return;
         }
@@ -145,6 +148,7 @@ modded class ItemBase
             {
                 LFPG_Log.Error("Garden/greenhouse limit reached for group " + groupID);
                 mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_GARDEN_LIMIT));
+                mgr.RecordBuildBlocked(playerUID, groupID, "deploy", LFPG_BLOCK_GARDEN_LIMIT);
                 GetGame().ObjectDelete(this);
                 return;
             }
@@ -167,6 +171,7 @@ modded class ItemBase
             {
                 LFPG_Log.Error("Deploy limit reached for group " + groupID);
                 mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_DEPLOY_LIMIT));
+                mgr.RecordBuildBlocked(playerUID, groupID, "deploy", LFPG_BLOCK_DEPLOY_LIMIT);
                 GetGame().ObjectDelete(this);
                 return;
             }
@@ -466,6 +471,7 @@ modded class ItemBase
             if (errKey == "")
                 errKey = "#STR_LFPG_ERR_DROP_RESTRICTED";
             mgr.SendErrorToPlayer(identity, pb, errKey);
+            mgr.RecordBuildBlocked(playerUID, groupID, "drop", blockReason);
 
             string dropLog = "Drop blocked for ";
             dropLog = dropLog + playerUID;

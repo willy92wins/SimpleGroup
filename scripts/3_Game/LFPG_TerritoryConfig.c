@@ -29,7 +29,9 @@
 //           1: it upgrades to LFPG_Flag_T3_Electric (battery slot and LFPowerGrid).
 // v8 -> v9: admin command channel (m_AdminQueueEnabled, m_AdminQueuePollSeconds).
 //           Off by default: absent keys keep it off.
-const int LFPG_CONFIG_VERSION = 9;
+// v9 -> v10: event log for the panel's incident tray (m_EventsEnabled, SPEC-V2 §3).
+//           Off by default: absent key keeps it off.
+const int LFPG_CONFIG_VERSION = 10;
 
 // Decode a quoted JSON key with the engine, including escaped key names.
 class LFPG_ConfigKeyToken
@@ -151,6 +153,12 @@ class LFPG_TerritoryConfig
     bool m_AdminQueueEnabled;
     int m_AdminQueuePollSeconds;
 
+    // --- Event log (v10) ---
+    // $profile:SimpleGroup/events/events-<YYYYMMDD>.jsonl for the panel's incident
+    // tray (SPEC-V2 §3). Buffered in memory and written on the channel poll period
+    // (m_AdminQueuePollSeconds). false: nothing is buffered, no folder, no file.
+    bool m_EventsEnabled;
+
     // --- Timings ajustables (FIX M-2) ---
     int m_RpcThrottleMs;
     int m_PlayerSyncDelayMs;
@@ -268,6 +276,7 @@ class LFPG_TerritoryConfig
 
         m_AdminQueueEnabled = false;
         m_AdminQueuePollSeconds = 5;
+        m_EventsEnabled = false;
 
         // FIX M-2: Magic numbers movidos a config
         m_RpcThrottleMs = 500;
@@ -653,6 +662,11 @@ class LFPG_TerritoryConfig
         return "$profile:SimpleGroup/admin/snapshots";
     }
 
+    static string GetEventsDir()
+    {
+        return "$profile:SimpleGroup/events";
+    }
+
     static string GetAdminStatusPath()
     {
         return "$profile:SimpleGroup/admin/status.json";
@@ -845,6 +859,9 @@ class LFPG_TerritoryConfig
                     config.m_AdminQueueEnabled = defaults.m_AdminQueueEnabled;
                 if (keys.Find("m_AdminQueuePollSeconds") < 0)
                     config.m_AdminQueuePollSeconds = defaults.m_AdminQueuePollSeconds;
+                // Absent v10 key: the event log stays off.
+                if (keys.Find("m_EventsEnabled") < 0)
+                    config.m_EventsEnabled = defaults.m_EventsEnabled;
             }
             else
             {
