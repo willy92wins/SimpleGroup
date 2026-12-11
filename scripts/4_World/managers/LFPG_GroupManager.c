@@ -450,7 +450,7 @@ class LFPG_GroupManager
         {
             flag.ApplyFailedLoadLifetime();
             float pendProgress = flag.ComputeCurrentRaiseProgress();
-            UpdateFlagPositionCache(flag.GetGroupID(), flag.GetPosition(), pendProgress, flag.GetTier());
+            UpdateFlagPositionCache(flag.GetGroupID(), flag.GetPosition(), pendProgress, flag.GetTier(), true);
         }
     }
 
@@ -626,7 +626,7 @@ class LFPG_GroupManager
                 if (IsOwnedRegisteredFlag(pFlag))
                     continue;
                 float keptProgress = pFlag.ComputeCurrentRaiseProgress();
-                UpdateFlagPositionCache(keptID, pFlag.GetPosition(), keptProgress, pFlag.GetTier());
+                UpdateFlagPositionCache(keptID, pFlag.GetPosition(), keptProgress, pFlag.GetTier(), true);
                 string keepMsg = "Boot audit: load failed, flag kept group id ";
                 keepMsg = keepMsg + keptID;
                 keepMsg = keepMsg + " at ";
@@ -1414,7 +1414,7 @@ class LFPG_GroupManager
             {
                 LFPG_FlagBase remainingPending = m_PendingFlags[pendIdx];
                 if (remainingPending && remainingPending.GetGroupID() == pendingID)
-                    UpdateFlagPositionCache(pendingID, remainingPending.GetPosition(), remainingPending.ComputeCurrentRaiseProgress(), remainingPending.GetTier());
+                    UpdateFlagPositionCache(pendingID, remainingPending.GetPosition(), remainingPending.ComputeCurrentRaiseProgress(), remainingPending.GetTier(), true);
             }
         }
     }
@@ -1520,13 +1520,25 @@ class LFPG_GroupManager
     // Array lineal: con 50 flags, 50 comparaciones es despreciable
     // Mucho mas barato que GetObjectsAtPosition(500m)
     // ========================================================================
-    protected void UpdateFlagPositionCache(string groupID, vector pos, float progress, int tier)
+    // R9-11 (#20): rows are per flag. Flags do not move, so a flag is its group id
+    // plus its exact position. Abandoned flags and pending flags (several can share
+    // a persisted id) get one row each; a registered flag updates its group's row.
+    static const float LFPG_SAME_FLAG_DIST_SQ = 0.01;
+
+    protected bool IsSameFlagPosition(vector a, vector b)
+    {
+        float dx = a[0] - b[0];
+        float dz = a[2] - b[2];
+        return (dx * dx) + (dz * dz) < LFPG_SAME_FLAG_DIST_SQ;
+    }
+
+    protected void UpdateFlagPositionCache(string groupID, vector pos, float progress, int tier, bool perFlag = false)
     {
         int i;
         int count = m_FlagPositions.Count();
 
-        // Abandoned flags share no group id, so a group-id match would overwrite
-        // the first abandoned entry. Match those by the same 2 m test as a claim.
+        // Abandoned flags share no group id: match only the same flag, so two
+        // abandoned flags under 2 m apart keep a row each.
         if (groupID == LFPG_ABANDONED_GROUP)
         {
             for (i = 0; i < count; i = i + 1)
@@ -1537,10 +1549,7 @@ class LFPG_GroupManager
                 if (abandonedCache.m_GroupID != LFPG_ABANDONED_GROUP)
                     continue;
 
-                float adx = pos[0] - abandonedCache.m_Position[0];
-                float adz = pos[2] - abandonedCache.m_Position[2];
-                float adistSq = (adx * adx) + (adz * adz);
-                if (adistSq < 4.0)
+                if (IsSameFlagPosition(pos, abandonedCache.m_Position))
                 {
                     abandonedCache.Set(pos, groupID, progress, tier);
                     return;
@@ -1553,29 +1562,32 @@ class LFPG_GroupManager
             return;
         }
 
+        // Same flag first: its own group row, or its abandoned row when a player
+        // claims it (FIX BUG2).
         for (i = 0; i < count; i = i + 1)
         {
             LFPG_FlagPositionCache cache = m_FlagPositions[i];
             if (!cache)
                 continue;
-
-            // Match por groupID (comportamiento normal para updates)
-            if (cache.m_GroupID == groupID)
+            if (cache.m_GroupID != groupID && cache.m_GroupID != LFPG_ABANDONED_GROUP)
+                continue;
+            if (IsSameFlagPosition(pos, cache.m_Position))
             {
                 cache.Set(pos, groupID, progress, tier);
                 return;
             }
+        }
 
-            // FIX BUG2: Match por posicion para entradas ABANDONED (al reclamar)
-            // Cuando un jugador reclama una bandera abandonada, sobreescribir la entry
-            if (cache.m_GroupID == LFPG_ABANDONED_GROUP)
+        // A registered flag owns its group's single row, wherever the old flag was.
+        // A pending flag keeps its own row next to others with the same id.
+        if (!perFlag)
+        {
+            for (i = 0; i < count; i = i + 1)
             {
-                float dx = pos[0] - cache.m_Position[0];
-                float dz = pos[2] - cache.m_Position[2];
-                float distSq = (dx * dx) + (dz * dz);
-                if (distSq < 4.0)
+                LFPG_FlagPositionCache groupCache = m_FlagPositions[i];
+                if (groupCache && groupCache.m_GroupID == groupID)
                 {
-                    cache.Set(pos, groupID, progress, tier);
+                    groupCache.Set(pos, groupID, progress, tier);
                     return;
                 }
             }
@@ -1587,18 +1599,16 @@ class LFPG_GroupManager
         m_FlagPositions.Insert(newCache);
     }
 
+    // Removes every row of the group: with per-flag rows, pending flags that share
+    // a persisted id can own several.
     protected void RemoveFlagPositionCache(string groupID)
     {
         int i;
-        int count = m_FlagPositions.Count();
-        for (i = 0; i < count; i = i + 1)
+        for (i = m_FlagPositions.Count() - 1; i >= 0; i = i - 1)
         {
             LFPG_FlagPositionCache cache = m_FlagPositions[i];
             if (cache && cache.m_GroupID == groupID)
-            {
                 m_FlagPositions.Remove(i);
-                return;
-            }
         }
     }
 
@@ -1615,10 +1625,8 @@ class LFPG_GroupManager
             LFPG_FlagPositionCache cache = m_FlagPositions[i];
             if (cache && cache.m_GroupID == LFPG_ABANDONED_GROUP)
             {
-                float dx = pos[0] - cache.m_Position[0];
-                float dz = pos[2] - cache.m_Position[2];
-                float distSq = (dx * dx) + (dz * dz);
-                if (distSq < 4.0)
+                // R9-11: only this flag's row, not a neighbour's under 2 m.
+                if (IsSameFlagPosition(pos, cache.m_Position))
                 {
                     m_FlagPositions.Remove(i);
                     string logMsg = "Abandoned flag position cleaned at ";
