@@ -152,8 +152,9 @@ modded class MissionGameplay
 
     override void OnMissionFinish()
     {
-        LFPG_GroupPanel.DestroyInstance();
-        LFPG_GroupNameDialog.DestroyInstance();
+        // Synchronous: a deferred Close() would never run (client crash on quit).
+        LFPG_GroupPanel.ShutdownInstance();
+        LFPG_GroupNameDialog.ShutdownInstance();
         LFPG_ClientGroupCache.Clear();
         // FIX G-10: Limpiar tracker estatico (evita leak entre sesiones de cliente)
         LFPG_DeployTracker.ClearAll();
