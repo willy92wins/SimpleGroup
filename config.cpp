@@ -19,14 +19,14 @@ class CfgSlots
     class Slot_LFPG_FlagLog
     {
         name = "LFPG_FlagLog";
-        displayName = "Wooden Log";
+        displayName = "$STR_CfgVehicles_WoodenLog0";
         ghostIcon = "woodenlog";
         stackMax = 1;
     };
     class Slot_LFPG_FlagRope
     {
         name = "LFPG_FlagRope";
-        displayName = "Rope";
+        displayName = "$STR_CfgVehicles_Rope0";
         ghostIcon = "rope";
         stackMax = 1;
     };
@@ -34,21 +34,21 @@ class CfgSlots
     class Slot_LFPG_FlagFirewood
     {
         name = "LFPG_FlagFirewood";
-        displayName = "Firewood";
+        displayName = "$STR_CfgVehicles_Firewood0";
         ghostIcon = "firewood";
         stackMax = 6;
     };
     class Slot_LFPG_FlagNails
     {
         name = "LFPG_FlagNails";
-        displayName = "Nails";
+        displayName = "$STR_CfgVehicles_Nail0";
         ghostIcon = "nails";
         stackMax = 60;
     };
     class Slot_LFPG_FlagStones
     {
         name = "LFPG_FlagStones";
-        displayName = "Stones";
+        displayName = "$STR_CfgVehicles_Stone0";
         ghostIcon = "stones";
         stackMax = 10;
     };
@@ -56,7 +56,7 @@ class CfgSlots
     class Slot_LFPG_FlagBattery
     {
         name = "LFPG_FlagBattery";
-        displayName = "Car Battery";
+        displayName = "$STR_CfgVehicles_CarBattery0";
         ghostIcon = "carbattery";
         stackMax = 1;
     };
