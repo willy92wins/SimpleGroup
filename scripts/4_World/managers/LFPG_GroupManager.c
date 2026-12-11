@@ -3869,8 +3869,12 @@ class LFPG_GroupManager
             if (!ReadGroupsFile(finalPath, count))
                 return false;
             // Final wins; preserve an interrupted/unused tmp, even if truncated.
-            if (FileExist(tmpPath) && !MoveAside(tmpPath, ".discarded"))
-                return false;
+            if (FileExist(tmpPath))
+            {
+                WarnIfDiscardingNewerTmp(tmpPath, finalPath);
+                if (!MoveAside(tmpPath, ".discarded"))
+                    return false;
+            }
             if (FileExist(bakPath) && !ReadGroupsFile(bakPath, count))
             {
                 if (!MoveAside(bakPath, ".corrupt"))
@@ -3901,6 +3905,24 @@ class LFPG_GroupManager
         if (FileExist(bakPath))
             return ReadGroupsFile(bakPath, count);
         return true;
+    }
+
+    // F2 (#20): a valid tmp that differs from the final means the last promotion
+    // failed (final locked or read-only) and that session's work is being set
+    // aside. Say so; an unreadable tmp is an ordinary interrupted write.
+    protected void WarnIfDiscardingNewerTmp(string tmpPath, string finalPath)
+    {
+        LFPG_GroupsFileData tmpData;
+        string error = "";
+        if (!LFPG_GroupsStorage.LoadFile(tmpPath, tmpData, error))
+            return;
+        if (!ValidateGroupsData(tmpData))
+            return;
+        if (GroupsFileMatches(finalPath, tmpData))
+            return;
+        string warn = "groups.json.tmp is valid and differs from groups.json: the last save never replaced the final file (locked or read-only?). ";
+        warn = warn + "The final file wins; the tmp is kept as groups.json.tmp.discarded for manual recovery.";
+        LFPG_Log.Error(warn);
     }
 
     // Compare the complete persisted payload, including member identities.
