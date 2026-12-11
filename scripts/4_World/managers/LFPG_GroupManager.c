@@ -158,7 +158,7 @@ class LFPG_GroupManager
     protected bool m_SaveScheduled;
     // Only this live session may finish its own verified pending promotion.
     protected bool m_HasVerifiedGroupsTmp;
-    // F1 (#20): backup slot written last (1 = .bak, 2 = .bak2, 0 = unknown).
+    // F1 (#20): last written or recovered slot (1 = .bak, 2 = .bak2, 0 = unknown).
     protected int m_LastBackupSlot;
 
     // One-shot boot audit after initial restoration. Pending registration also
@@ -4064,7 +4064,7 @@ class LFPG_GroupManager
         return LFPG_TerritoryConfig.GetGroupsBackupPath();
     }
 
-    // Existing backup files, the one written last first (per the marker).
+    // Existing backups, preferring the last written or recovered slot.
     protected array<string> BackupPathsNewestFirst()
     {
         array<string> paths = new array<string>;
@@ -4536,7 +4536,12 @@ class LFPG_GroupManager
                         loaded = true;
                         if (!FileExist(filePath))
                         {
-                            // Preserve the backup; the next successful save promotes it.
+                            // Use the slot we actually loaded, not a stale marker.
+                            // The first save must preserve this source for v1 migration;
+                            // the next rotation must leave this verified copy cold.
+                            m_LastBackupSlot = 1;
+                            if (bakPath == LFPG_TerritoryConfig.GetGroupsBackup2Path())
+                                m_LastBackupSlot = 2;
                             LFPG_Log.Info("groups.json missing; loaded verified backup " + bakPath + " (including zero groups).");
                         }
                         else
