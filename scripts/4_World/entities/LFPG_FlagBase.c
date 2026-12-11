@@ -764,7 +764,20 @@ class LFPG_FlagBase extends ItemBase
         if (m_HasPendingStore)
         {
             m_GroupID = m_PendingGroupID;
-            m_RemainingSeconds = m_PendingRemainingSeconds;
+            // R9-21 (#20): a damaged storage record must not keep a flag raised
+            // for decades. Negative or NaN reads as lowered; above the tier
+            // duration is capped once the config is loaded.
+            float storedRemaining = m_PendingRemainingSeconds;
+            if (!(storedRemaining >= 0.0))
+                storedRemaining = 0.0;
+            LFPG_TerritoryConfig capConfig = GetTerritoryConfig();
+            if (capConfig)
+            {
+                float capSeconds = capConfig.GetTierDuration(GetTier());
+                if (capSeconds > 0.0 && storedRemaining > capSeconds)
+                    storedRemaining = capSeconds;
+            }
+            m_RemainingSeconds = storedRemaining;
             m_HasPendingStore = false;
         }
 
