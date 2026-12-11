@@ -108,6 +108,11 @@ class LFPG_GroupManager
     protected bool m_StorageCountsDirty;
     protected int m_StorageCountsWrittenAt;
     protected bool m_StorageCountsErrorLogged;
+    // Perf log (#10): TickCount units are calibrated against GetTime once at boot.
+    protected bool m_PerfLog;
+    protected float m_PerfTicksPerMs;
+    protected int m_PerfCalTick;
+    protected int m_PerfCalTime;
 
     // T3 con bateria drenando, independiente de grupos: incluye banderas
     // abandonadas, pendientes y las de grupos disueltos. Refs debiles: una
@@ -327,6 +332,16 @@ class LFPG_GroupManager
         else
         {
             LFPG_Log.Info("Event log: disabled");
+        }
+
+        m_PerfLog = m_Config.m_PerfLogEnabled;
+        m_PerfTicksPerMs = 0;
+        if (m_PerfLog)
+        {
+            LFPG_Log.Info("Perf log: enabled (save and recalibration timings)");
+            m_PerfCalTick = TickCount(0);
+            m_PerfCalTime = GetGame().GetTime();
+            GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(PerfCalibrate, 250, false);
         }
 
         if (m_Config.m_StorageCountsEnabled)
@@ -2069,6 +2084,9 @@ class LFPG_GroupManager
     // y post-startup (1er tick).
     protected void RecalibrateCounters()
     {
+        int perfStart = 0;
+        if (m_PerfLog)
+            perfStart = TickCount(0);
         int groupCount = m_Groups.Count();
         int i;
         for (i = 0; i < groupCount; i = i + 1)
@@ -2079,6 +2097,41 @@ class LFPG_GroupManager
         LFPG_Log.Info("Counter recalibration (all groups) complete.");
         if (m_Config && m_Config.m_StorageCountsEnabled)
             WriteStorageCounts();
+        if (m_PerfLog)
+            PerfLine("recalibrate", TickCount(perfStart), "groups=" + groupCount.ToString());
+    }
+
+    // TickCount counts CPU ticks of an unstated unit; measure it once against
+    // the game clock. 250 ms keeps even a GHz counter inside a signed int.
+    protected void PerfCalibrate()
+    {
+        int ticks = TickCount(m_PerfCalTick);
+        int ms = GetGame().GetTime() - m_PerfCalTime;
+        if (ms > 0 && ticks > 0)
+        {
+            m_PerfTicksPerMs = ticks;
+            m_PerfTicksPerMs = m_PerfTicksPerMs / ms;
+        }
+        string cal = "perf calibration ticks=" + ticks.ToString();
+        cal = cal + " over_ms=" + ms.ToString();
+        cal = cal + " ticks_per_ms=" + m_PerfTicksPerMs.ToString();
+        LFPG_Log.Info(cal);
+    }
+
+    // One line per measured operation; ms=-1 until calibrated.
+    protected void PerfLine(string what, int ticks, string extra)
+    {
+        float ms = -1;
+        if (m_PerfTicksPerMs > 0)
+        {
+            ms = ticks;
+            ms = ms / m_PerfTicksPerMs;
+        }
+        string line = "perf " + what;
+        line = line + " ms=" + ms.ToString();
+        line = line + " ticks=" + ticks.ToString();
+        line = line + " " + extra;
+        LFPG_Log.Info(line);
     }
 
     protected static void AddTypeCount(map<string, int> counts, EntityAI ent)
@@ -4051,7 +4104,19 @@ class LFPG_GroupManager
     bool SaveGroups()
     {
         m_LastSaveError = "";
+        int perfStart = 0;
+        if (m_PerfLog)
+            perfStart = TickCount(0);
         bool saved = SaveGroupsImpl();
+        if (m_PerfLog)
+        {
+            string perfSave = "groups=" + m_Groups.Count().ToString();
+            if (saved)
+                perfSave = perfSave + " ok=1";
+            else
+                perfSave = perfSave + " ok=0";
+            PerfLine("save", TickCount(perfStart), perfSave);
+        }
         if (m_EventLog)
         {
             if (saved)
