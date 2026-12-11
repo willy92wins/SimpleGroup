@@ -121,6 +121,11 @@ class LFPG_GroupsStorage
                 error = "Missing top-level m_Groups key or failed key scan";
                 return false;
             }
+            if (staged.m_Groups && staged.m_Groups.Count() == 0 && HasNullGroups(raw))
+            {
+                error = "Explicit null m_Groups";
+                return false;
+            }
         }
         else if (header.m_Version == FILE_VERSION)
         {
@@ -138,6 +143,11 @@ class LFPG_GroupsStorage
             if ((!staged.m_Groups || staged.m_Groups.Count() == 0) && !HasGroupsKey(payload))
             {
                 error = "Missing top-level m_Groups key or failed key scan";
+                return false;
+            }
+            if (staged.m_Groups && staged.m_Groups.Count() == 0 && HasNullGroups(payload))
+            {
+                error = "Explicit null m_Groups";
                 return false;
             }
             if (!staged.m_Groups || staged.m_Groups.Count() != envelope.m_ExpectedGroups)
@@ -158,6 +168,38 @@ class LFPG_GroupsStorage
         }
         data = staged;
         return true;
+    }
+
+    protected static bool IsJsonSpace(string c)
+    {
+        int code = c.ToAscii();
+        return code == 32 || code == 9 || code == 10 || code == 13;
+    }
+
+    // F6 (#20): DayZ's JSON loader turns an explicit "m_Groups": null into an
+    // empty array (seen in DayZDiag 1.30), so the null check alone never fires
+    // and the file would load as zero groups. Read the literal value instead.
+    protected static bool HasNullGroups(string text)
+    {
+        string key = "\"m_Groups\"";
+        int at = text.IndexOf(key);
+        if (at < 0)
+            return false;
+        int i = at + key.Length();
+        int n = text.Length();
+        bool colon = false;
+        while (i < n)
+        {
+            string c = text.Get(i);
+            if (c == ":" && !colon)
+                colon = true;
+            else if (!IsJsonSpace(c))
+                break;
+            i = i + 1;
+        }
+        if (!colon || i + 4 > n)
+            return false;
+        return text.Substring(i, 4) == "null";
     }
 
     protected static bool HasGroupsKey(string raw)
