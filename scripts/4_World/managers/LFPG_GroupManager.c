@@ -147,6 +147,7 @@ class LFPG_GroupManager
     // estado se cargo mal. Se desactiva la disolucion automatica en esa sesion.
     protected bool m_DissolveDisabled;
     protected bool m_DissolveDisabledLogged;
+    protected bool m_AutoDissolveBlockedLogged;
 
     // FIX M2: Dirty flag para saves diferidos (counters)
     protected bool m_IsDirty;
@@ -211,6 +212,7 @@ class LFPG_GroupManager
         m_IsShuttingDown = false;
         m_DissolveDisabled = false;
         m_DissolveDisabledLogged = false;
+        m_AutoDissolveBlockedLogged = false;
         m_IsDirty = false;
         m_BootAuditDone = false;
         m_GroupsLoadFailed = false;
@@ -810,7 +812,7 @@ class LFPG_GroupManager
 
         int members = group.GetMemberCount();
         bool hadFlag = GetGroupFlag(groupID) != null;
-        DissolveGroupAbandonFlag(groupID);
+        DissolveGroupAbandonFlag(groupID, LFPG_DISSOLVE_ADMIN);
         if (m_Groups.Contains(groupID))
         {
             detail = "DissolveGroup left the group in place";
@@ -940,7 +942,7 @@ class LFPG_GroupManager
                 string warnMsg = "Orphan group dissolved after 3 strikes: ";
                 warnMsg = warnMsg + orphanID;
                 LFPG_Log.Error(warnMsg);
-                DissolveGroup(orphanID);
+                DissolveGroup(orphanID, LFPG_DISSOLVE_ORPHAN);
                 m_OrphanStrikes.Remove(orphanID);
             }
         }
@@ -2364,10 +2366,27 @@ class LFPG_GroupManager
     }
 
     // Disolver grupo: se llama al destruir bandera o grupo huerfano
-    void DissolveGroup(string groupID)
+    void DissolveGroup(string groupID, int reason)
     {
         if (m_GroupsLoadFailed)
             return;
+
+        // R9-18: with the boot safety net armed the loaded state cannot be
+        // trusted, so nothing dissolves on its own. Deliberate dissolves
+        // (admin, last member, leader) still run.
+        if (m_DissolveDisabled && LFPG_IsAutomaticDissolve(reason))
+        {
+            if (!m_AutoDissolveBlockedLogged)
+            {
+                m_AutoDissolveBlockedLogged = true;
+                string blockedMsg = "Automatic dissolve refused: boot safety net is active this session. First group kept: ";
+                blockedMsg = blockedMsg + groupID;
+                blockedMsg = blockedMsg + " reason=";
+                blockedMsg = blockedMsg + reason.ToString();
+                LFPG_Log.Error(blockedMsg);
+            }
+            return;
+        }
 
         // Durante el apagado el estado final ya se guardo: ni mutar ni persistir.
         if (m_IsShuttingDown)
@@ -2454,7 +2473,7 @@ class LFPG_GroupManager
     // invite off, raise progress reset and its position cached as abandoned so
     // new flags still cannot be placed next to it. Used when the last member
     // leaves and by the admin channel.
-    void DissolveGroupAbandonFlag(string groupID)
+    void DissolveGroupAbandonFlag(string groupID, int reason)
     {
         // Capture the flag BEFORE dissolving: DissolveGroup -> UnregisterFlag
         // clears m_GroupFlags.
@@ -2467,9 +2486,9 @@ class LFPG_GroupManager
             abandonedTier = abandonedFlag.GetTier();
         }
 
-        DissolveGroup(groupID);
+        DissolveGroup(groupID, reason);
 
-        // DissolveGroup returns early (load failed, shutting down): keep the flag.
+        // DissolveGroup returns early (load failed, shutting down, safety net): keep the flag.
         if (!abandonedFlag || m_Groups.Contains(groupID))
             return;
 
@@ -2596,7 +2615,7 @@ class LFPG_GroupManager
         if (group.GetMemberCount() <= 0)
         {
             SendGroupDissolved(playerUID, groupID);
-            DissolveGroupAbandonFlag(groupID);
+            DissolveGroupAbandonFlag(groupID, LFPG_DISSOLVE_LAST_MEMBER);
             return true;
         }
 
@@ -2732,7 +2751,7 @@ class LFPG_GroupManager
         logMsg = logMsg + " for player: ";
         logMsg = logMsg + playerUID;
         LFPG_Log.Error(logMsg);
-        DissolveGroup(groupID);
+        DissolveGroup(groupID, LFPG_DISSOLVE_STALE);
         return true;
     }
 
