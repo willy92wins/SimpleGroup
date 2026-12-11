@@ -294,8 +294,19 @@ class LFPG_GroupsStorage
             index = index + 1;
             backup = backupBase + "." + index.ToString();
         }
+        // SG-10 (#20): a failed or unverified copy is removed so the next retry
+        // reuses this index instead of adding another partial file.
         if (!CopyFile(path, backup))
+        {
+            if (FileExist(backup))
+                DeleteFile(backup);
             return false;
-        return FilesEqual(path, backup);
+        }
+        if (!FilesEqual(path, backup))
+        {
+            DeleteFile(backup);
+            return false;
+        }
+        return true;
     }
 };

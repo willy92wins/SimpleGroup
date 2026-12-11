@@ -4099,6 +4099,10 @@ class LFPG_GroupManager
         }
         if (!CopyFile(path, aside))
         {
+            // SG-10 (#20): drop a partial copy so a retry reuses this index
+            // instead of leaving one more file behind on every attempt.
+            if (FileExist(aside))
+                DeleteFile(aside);
             string mvErr = "MoveAside: cannot copy ";
             mvErr = mvErr + path;
             mvErr = mvErr + " to ";
@@ -4114,15 +4118,24 @@ class LFPG_GroupManager
         if (LFPG_GroupsStorage.ReadText(path, sourceText))
         {
             if (!LFPG_GroupsStorage.FilesEqual(path, aside))
+            {
+                DeleteFile(aside);
                 return false;
+            }
         }
         else
         {
             int sourceBytes = LFPG_GroupsStorage.ReadByteCount(path);
             if (sourceBytes <= 0 || sourceBytes >= LFPG_GroupsStorage.MAX_BYTES)
+            {
+                DeleteFile(aside);
                 return false;
+            }
             if (LFPG_GroupsStorage.ReadByteCount(aside) != sourceBytes)
+            {
+                DeleteFile(aside);
                 return false;
+            }
         }
         return DeleteFile(path);
     }
