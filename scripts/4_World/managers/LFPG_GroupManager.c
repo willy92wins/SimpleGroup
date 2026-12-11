@@ -88,6 +88,10 @@ class LFPG_GroupManager
     static const int LFPG_BATTERY_DRAIN_PERIOD_MS = 10000;
     // See FlagExpiryDrifted.
     static const int LFPG_FLAG_EXPIRY_DRIFT_SECONDS = 3600;
+    // SG-25: membership changes ask for a save instead of writing at once; the
+    // requests that arrive within this window share one full save. 1 s keeps
+    // a crash from losing more than a second of changes.
+    static const int LFPG_SAVE_COALESCE_MS = 1000;
     // SPEC-F2 storage_counts.json format version and minimum gap between writes
     // triggered by single-group recalibrations.
     static const int LFPG_STORAGE_COUNTS_VERSION = 1;
@@ -151,6 +155,7 @@ class LFPG_GroupManager
 
     // FIX M2: Dirty flag para saves diferidos (counters)
     protected bool m_IsDirty;
+    protected bool m_SaveScheduled;
     // Only this live session may finish its own verified pending promotion.
     protected bool m_HasVerifiedGroupsTmp;
     // F1 (#20): backup slot written last (1 = .bak, 2 = .bak2, 0 = unknown).
@@ -214,6 +219,7 @@ class LFPG_GroupManager
         m_DissolveDisabledLogged = false;
         m_AutoDissolveBlockedLogged = false;
         m_IsDirty = false;
+        m_SaveScheduled = false;
         m_BootAuditDone = false;
         m_GroupsLoadFailed = false;
         m_LoggedRetiredRpc = false;
@@ -251,7 +257,10 @@ class LFPG_GroupManager
             m_AdminQueueTimer = null;
         }
         if (GetGame())
+        {
             GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).Remove(this.RunQueuedBootAudit);
+            GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).Remove(this.FlushRequestedSave);
+        }
     }
 
     // ========================================================================
@@ -2352,7 +2361,7 @@ class LFPG_GroupManager
         flag.SetFullyRaised();
 
         // Persistir
-        SaveGroups();
+        RequestSave();
 
         string logMsg = "Group created: ";
         logMsg = logMsg + groupName;
@@ -2462,7 +2471,7 @@ class LFPG_GroupManager
         // Eliminar grupo
         m_Groups.Remove(groupID);
 
-        SaveGroups();
+        RequestSave();
 
         string logMsg = "Group dissolved: ";
         logMsg = logMsg + groupID;
@@ -2556,7 +2565,7 @@ class LFPG_GroupManager
             }
         }
 
-        SaveGroups();
+        RequestSave();
 
         // Notificar a todos los miembros online
         SendGroupSyncUpdateToMembers(group, LFPG_SYNC_MEMBER_ADDED);
@@ -2626,7 +2635,7 @@ class LFPG_GroupManager
             flag.SetMemberCount(group.GetMemberCount());
         }
 
-        SaveGroups();
+        RequestSave();
 
         // Notificar al que se fue
         SendGroupDissolved(playerUID, groupID);
@@ -4210,6 +4219,29 @@ class LFPG_GroupManager
                 return true;
         }
         return false;
+    }
+
+    // SG-25: one full save for every change made within LFPG_SAVE_COALESCE_MS.
+    // Before, each create, join, leave and dissolve wrote the whole file in the
+    // same tick, so a burst of changes stalled the server for the sum of them.
+    // The shutdown save (SaveGroupsIfDirty) flushes a pending request.
+    void RequestSave()
+    {
+        if (m_GroupsLoadFailed)
+            return;
+        MarkDirty();
+        if (m_SaveScheduled)
+            return;
+        m_SaveScheduled = true;
+        GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).CallLater(this.FlushRequestedSave, LFPG_SAVE_COALESCE_MS, false);
+    }
+
+    void FlushRequestedSave()
+    {
+        m_SaveScheduled = false;
+        if (m_IsShuttingDown)
+            return;
+        SaveGroupsIfDirty();
     }
 
     bool SaveGroupsIfDirty()
