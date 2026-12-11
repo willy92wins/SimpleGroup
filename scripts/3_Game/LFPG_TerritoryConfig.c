@@ -318,8 +318,10 @@ class LFPG_TerritoryConfig
         // Keep integer products below int.MAX before computing derived values.
         if (m_BuildRadiusMeters < 5)
             m_BuildRadiusMeters = 5;
-        if (m_BuildRadiusMeters > 10000)
-            m_BuildRadiusMeters = 10000;
+        // C-3 (#20): the build radius is also the radius of every server and
+        // client object scan around a flag; 500 m bounds that cost.
+        if (m_BuildRadiusMeters > 500)
+            m_BuildRadiusMeters = 500;
         if (m_TerritoryRadiusMeters < 50)
             m_TerritoryRadiusMeters = 50;
         if (m_TerritoryRadiusMeters > 10000)
@@ -339,7 +341,7 @@ class LFPG_TerritoryConfig
         if (m_InviteDurationSeconds > 3600)
             m_InviteDurationSeconds = 3600;
         if (previousBuildRadius != m_BuildRadiusMeters)
-            LFPG_Log.Info("Config: m_BuildRadiusMeters clamped to " + m_BuildRadiusMeters.ToString());
+            LFPG_Log.Error("Config: m_BuildRadiusMeters " + previousBuildRadius.ToString() + " is outside 5-500; using " + m_BuildRadiusMeters.ToString() + ". Edit config.json to silence this.");
         if (previousTerritoryRadius != m_TerritoryRadiusMeters)
             LFPG_Log.Info("Config: m_TerritoryRadiusMeters clamped to " + m_TerritoryRadiusMeters.ToString());
         if (previousInviteDuration != m_InviteDurationSeconds)
