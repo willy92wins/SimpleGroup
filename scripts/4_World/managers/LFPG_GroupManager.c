@@ -152,6 +152,8 @@ class LFPG_GroupManager
     protected bool m_IsDirty;
     // Only this live session may finish its own verified pending promotion.
     protected bool m_HasVerifiedGroupsTmp;
+    // F1 (#20): backup slot written last (1 = .bak, 2 = .bak2, 0 = unknown).
+    protected int m_LastBackupSlot;
 
     // One-shot boot audit after initial restoration. Pending registration also
     // handles entities restored before Init; do not assume one engine order.
@@ -3914,7 +3916,9 @@ class LFPG_GroupManager
         string finalPath = LFPG_TerritoryConfig.GetGroupsPath();
         string tmpPath = LFPG_TerritoryConfig.GetGroupsTmpPath();
         string bakPath = LFPG_TerritoryConfig.GetGroupsBackupPath();
-        if (IsFutureGroupsFile(finalPath) || IsFutureGroupsFile(tmpPath) || IsFutureGroupsFile(bakPath))
+        string bak2Path = LFPG_TerritoryConfig.GetGroupsBackup2Path();
+        m_LastBackupSlot = ReadBackupSlotMarker();
+        if (IsFutureGroupsFile(finalPath) || IsFutureGroupsFile(tmpPath) || IsFutureGroupsFile(bakPath) || IsFutureGroupsFile(bak2Path))
             return false;
         int count;
         if (FileExist(finalPath))
@@ -3931,6 +3935,11 @@ class LFPG_GroupManager
             if (FileExist(bakPath) && !ReadGroupsFile(bakPath, count))
             {
                 if (!MoveAside(bakPath, ".corrupt"))
+                    return false;
+            }
+            if (FileExist(bak2Path) && !ReadGroupsFile(bak2Path, count))
+            {
+                if (!MoveAside(bak2Path, ".corrupt"))
                     return false;
             }
             return true;
@@ -3955,9 +3964,63 @@ class LFPG_GroupManager
                 return true;
             }
         }
-        if (FileExist(bakPath))
-            return ReadGroupsFile(bakPath, count);
-        return true;
+        // Newest valid backup first. Backups present but none valid: refuse.
+        array<string> backups = BackupPathsNewestFirst();
+        if (backups.Count() == 0)
+            return true;
+        for (int b = 0; b < backups.Count(); b = b + 1)
+        {
+            if (ReadGroupsFile(backups[b], count))
+                return true;
+        }
+        return false;
+    }
+
+    protected int ReadBackupSlotMarker()
+    {
+        string text;
+        if (!LFPG_GroupsStorage.ReadText(LFPG_TerritoryConfig.GetGroupsBackupSlotPath(), text))
+            return 0;
+        text = text.Trim();
+        if (text == "1")
+            return 1;
+        if (text == "2")
+            return 2;
+        return 0;
+    }
+
+    // A lost or damaged marker only changes which backup is tried first.
+    protected void WriteBackupSlotMarker(int slot)
+    {
+        FileHandle handle = OpenFile(LFPG_TerritoryConfig.GetGroupsBackupSlotPath(), FileMode.WRITE);
+        if (!handle)
+            return;
+        FPrint(handle, slot.ToString());
+        CloseFile(handle);
+    }
+
+    protected string BackupPathForSlot(int slot)
+    {
+        if (slot == 2)
+            return LFPG_TerritoryConfig.GetGroupsBackup2Path();
+        return LFPG_TerritoryConfig.GetGroupsBackupPath();
+    }
+
+    // Existing backup files, the one written last first (per the marker).
+    protected array<string> BackupPathsNewestFirst()
+    {
+        array<string> paths = new array<string>;
+        int first = 1;
+        if (m_LastBackupSlot == 2)
+            first = 2;
+        int second = 3 - first;
+        string firstPath = BackupPathForSlot(first);
+        string secondPath = BackupPathForSlot(second);
+        if (FileExist(firstPath))
+            paths.Insert(firstPath);
+        if (FileExist(secondPath))
+            paths.Insert(secondPath);
+        return paths;
     }
 
     // F2 (#20): a valid tmp that differs from the final means the last promotion
@@ -4166,10 +4229,15 @@ class LFPG_GroupManager
         }
 
         string tmpPath = LFPG_TerritoryConfig.GetGroupsTmpPath();
-        string bakPath = LFPG_TerritoryConfig.GetGroupsBackupPath();
+        // F1 (#20): write the slot NOT written last, so the other backup stays
+        // cold through this save. Unknown (no marker): .bak2, keeping a legacy .bak.
+        int backupSlot = 2;
+        if (m_LastBackupSlot == 2)
+            backupSlot = 1;
+        string bakPath = BackupPathForSlot(backupSlot);
         string finalPath = LFPG_TerritoryConfig.GetGroupsPath();
 
-        if (IsFutureGroupsFile(finalPath) || IsFutureGroupsFile(tmpPath) || IsFutureGroupsFile(bakPath))
+        if (IsFutureGroupsFile(finalPath) || IsFutureGroupsFile(tmpPath) || IsFutureGroupsFile(LFPG_TerritoryConfig.GetGroupsBackupPath()) || IsFutureGroupsFile(LFPG_TerritoryConfig.GetGroupsBackup2Path()))
         {
             return SaveFailed("SaveGroups: newer groups format found. Save paused; dirty state retained.");
         }
@@ -4182,7 +4250,13 @@ class LFPG_GroupManager
         }
         string legacySource = finalPath;
         if (!FileExist(legacySource))
-            legacySource = bakPath;
+        {
+            array<string> legacyBackups = BackupPathsNewestFirst();
+            if (legacyBackups.Count() > 0)
+                legacySource = legacyBackups[0];
+            else
+                legacySource = bakPath;
+        }
         // A verified pending write already preserved its legacy source before
         // creating tmp. Neither its own partial final nor a backup it failed
         // to rotate may prevent completing it.
@@ -4254,6 +4328,11 @@ class LFPG_GroupManager
                 }
                 if (backupError != "")
                     LFPG_Log.Error(backupError);
+                else
+                {
+                    m_LastBackupSlot = backupSlot;
+                    WriteBackupSlotMarker(backupSlot);
+                }
             }
             else
             {
@@ -4308,10 +4387,10 @@ class LFPG_GroupManager
             return;
 
         string filePath = LFPG_TerritoryConfig.GetGroupsPath();
-        string bakPath = LFPG_TerritoryConfig.GetGroupsBackupPath();
+        array<string> backups = BackupPathsNewestFirst();
         string dirPath = LFPG_TerritoryConfig.GetConfigDir();
 
-        m_GroupsSourceMissing = !FileExist(filePath) && !FileExist(bakPath) && !FileExist(LFPG_TerritoryConfig.GetGroupsTmpPath());
+        m_GroupsSourceMissing = !FileExist(filePath) && backups.Count() == 0 && !FileExist(LFPG_TerritoryConfig.GetGroupsTmpPath());
 
         // Crear directorio si no existe
         if (!FileExist(dirPath))
@@ -4351,9 +4430,9 @@ class LFPG_GroupManager
 
         // FIX PERS-1: el backup se intenta TAMBIEN cuando el primario no existe.
         // Ese es justo el estado que deja un crash durante la rotacion de SaveGroups.
-        if (!loaded)
+        for (int bi = 0; bi < backups.Count() && !loaded; bi = bi + 1)
         {
-            if (FileExist(bakPath))
+            string bakPath = backups[bi];
             {
                 fileData = new LFPG_GroupsFileData();
                 if (LFPG_GroupsStorage.LoadFile(bakPath, fileData, loadError))
@@ -4364,11 +4443,11 @@ class LFPG_GroupManager
                         if (!FileExist(filePath))
                         {
                             // Preserve the backup; the next successful save promotes it.
-                            LFPG_Log.Info("groups.json missing; loaded verified backup (including zero groups).");
+                            LFPG_Log.Info("groups.json missing; loaded verified backup " + bakPath + " (including zero groups).");
                         }
                         else
                         {
-                            LFPG_Log.Info("Primary groups.json unusable; loaded from backup.");
+                            LFPG_Log.Info("Primary groups.json unusable; loaded from backup " + bakPath + ".");
                         }
                     }
                 }
