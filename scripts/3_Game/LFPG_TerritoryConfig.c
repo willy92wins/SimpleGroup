@@ -723,6 +723,31 @@ class LFPG_TerritoryConfig
     }
 
     // Scan only engine-validated JSON; decode escaped names with the same parser.
+    // C-2 (#20): the explosive exclusions only ship in a new config.json. A
+    // server that already declares m_FurnitureExcludedTypes keeps its own list,
+    // so say which default explosive classes it lacks (a choice, not an error).
+    static void WarnMissingExplosiveExclusions(LFPG_TerritoryConfig config)
+    {
+        if (!config || !config.m_FurnitureExcludedTypes)
+            return;
+        array<string> explosives = {"Plastic_Explosive", "ImprovisedExplosive", "ClaymoreMine"};
+        string missing = "";
+        for (int i = 0; i < explosives.Count(); i = i + 1)
+        {
+            if (config.m_FurnitureExcludedTypes.Find(explosives[i]) >= 0)
+                continue;
+            if (missing != "")
+                missing = missing + ", ";
+            missing = missing + explosives[i];
+        }
+        if (missing == "")
+            return;
+        string msg = "Config: m_FurnitureExcludedTypes lacks the default explosive exclusions (";
+        msg = msg + missing;
+        msg = msg + "). Placed explosives then count against the furniture limit and follow its placement rules. Add them to config.json if that is not intended.";
+        LFPG_Log.Info(msg);
+    }
+
     static bool FindTopLevelKeys(string raw, out array<string> keys)
     {
         keys = new array<string>;
@@ -845,6 +870,8 @@ class LFPG_TerritoryConfig
                 LFPG_TerritoryConfig defaults = new LFPG_TerritoryConfig();
                 if (keys.Find("m_FurnitureExcludedTypes") < 0)
                     config.m_FurnitureExcludedTypes = defaults.m_FurnitureExcludedTypes;
+                else
+                    WarnMissingExplosiveExclusions(config);
                 if (keys.Find("m_NoBaseRequiredTypes") < 0)
                     config.m_NoBaseRequiredTypes = defaults.m_NoBaseRequiredTypes;
                 if (keys.Find("m_FurnitureCountedTypes") < 0)
