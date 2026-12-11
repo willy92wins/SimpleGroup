@@ -303,6 +303,20 @@ class LFPG_GroupNameDialog extends ScriptViewMenu
         }
     }
 
+    // Mission end. Close() deletes on a later GUI tick that never comes once the
+    // mission is finishing, so the static ref kept the menu alive until module
+    // teardown, when g_Game is gone and ~ScriptViewMenu dereferenced it
+    // (DabsFramework scriptviewmenu.c:76): a client crash on quit. Delete it now,
+    // while the game still exists.
+    static void ShutdownInstance()
+    {
+        if (!s_Instance)
+            return;
+        LFPG_GroupNameDialog dialog = s_Instance;
+        s_Instance = null;
+        delete dialog;
+    }
+
     // ScriptViewMenu.Close schedules delete. Ignore a second request.
     void RequestCloseOnce()
     {
