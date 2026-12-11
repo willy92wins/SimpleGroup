@@ -1,6 +1,6 @@
 # SPEC F2 — `admin/storage_counts.json`
 
-Estado: **BORRADOR**, pendiente de que el panel cierre las preguntas de §6. No hay código todavía.
+Estado: **IMPLEMENTADA** en esta rama. Las preguntas de §6 las cerró el panel el 2026-12-11. Falta la prueba en DayZDiag (§7).
 
 Plan 2.0 multiservidor, fase F2: SimpleGroup escribe un fichero nuevo con el recuento, por grupo, de lo
 que tiene desplegado en su territorio y de sus vehículos protegidos. El agente del panel lo lee. Regla del
@@ -33,6 +33,7 @@ plan: un solo escritor por fichero. Este fichero solo lo escribe SimpleGroup y n
 {
   "v": 1,
   "written_at": "2026-12-11T10:00:00Z",
+  "scope": "furniture_limit",
   "scan_interval_s": 1800,
   "groups": [
     {
@@ -58,7 +59,8 @@ plan: un solo escritor por fichero. Este fichero solo lo escribe SimpleGroup y n
 - `vehicles_unbound`: claves de la cola del grupo que ningún escaneo ha encontrado todavía (vehículo sin
   cargar tras el arranque, o desaparecido y pendiente de los fallos que lo dan por perdido). No tienen
   modelo conocido.
-- Sin grupos: `"groups": []`. Un grupo sin bandera no aparece (no hay territorio que escanear).
+- `scope` siempre vale `"furniture_limit"`: solo cuenta lo que entra en el límite del tier (§6.2).
+- Sin grupos: `"groups": []`. Un grupo sin bandera, o aún sin escanear, no aparece.
 - Escritura atómica: `storage_counts.json.tmp` y luego mover, como `groups.json`. Fichero completo en cada
   escritura, sin históricos.
 - El panel debe ignorar claves desconocidas y rechazar `v > 1`.
@@ -100,7 +102,12 @@ deja visible. Si el panel necesita más frescura, se baja `m_RecalibrationInterv
 - Va con su propio flag y no con `m_AdminQueueEnabled`, porque en F3 la cola no de grupos sale al puente y
   ese flag puede desaparecer.
 
-## 6. Choques con el plan 2.0 (pendientes del panel)
+## 6. Choques con el plan 2.0 (resueltos por el panel el 2026-12-11)
+
+Decisión: recuento por classname; el agente o el central tiene una tabla editable que agrupa classnames
+(«bidones», «cajas T1-T3», «cofres»). El mod no fija taxonomía y no duplica el tier de la bandera. Para la
+F2 basta con lo que entra en el límite, rotulado con `scope: "furniture_limit"`; todo el radio sería otro
+recorrido en otra fase.
 
 1. **«Cajas por tier».** SimpleGroup no tiene cajas con tier: las únicas clases con tier son las banderas
    y los kits (`config.cpp`). Si «tier» es el de la bandera del grupo, el agente ya lo tiene en
@@ -110,7 +117,9 @@ deja visible. Si el panel necesita más frescura, se baja `m_RecalibrationInterv
    listas A/B o excluido (`m_FurnitureExcludedTypes`) no aparece aunque esté en el territorio. Si el
    panel quiere todos los contenedores del radio, se necesita un recorrido distinto.
 3. **Modelo de vehículo.** Solo se conoce para los vehículos enlazados en esta sesión (`m_Bound`). Antes
-   del primer escaneo, o para uno perdido, va a `vehicles_unbound`.
+   del primer escaneo, o para uno perdido, va a `vehicles_unbound`. La primera escritura, al primer tick
+   tras arrancar, puede salir antes del primer escaneo de vehículos: hasta la siguiente escritura, todos
+   los vehículos aparecen como `vehicles_unbound`.
 4. **Ruta.** `$profile:SimpleGroup/admin/storage_counts.json`, como pide el plan. `admin/` hoy es la
    carpeta de la cola. En F3 esa cola pasa al puente, pero este fichero sigue en SimpleGroup.
 
@@ -122,3 +131,16 @@ deja visible. Si el panel necesita más frescura, se baja `m_RecalibrationInterv
   - con `true`, el fichero aparece tras la pasada inicial y el panel lo parsea;
   - `sum(deployed_by_type) == deployed_total`;
   - un vehículo protegido aparece con su modelo.
+
+## 8. Implementación
+
+- `LFPG_TerritoryConfig.c`: `LFPG_CONFIG_VERSION` 11, `m_StorageCountsEnabled` (por defecto `false`) con
+  fusión de clave, `GetStorageCountsPath()` y `GetStorageCountsTmpPath()`.
+- `LFPG_GroupData.c`: `[NonSerialized]` `m_DeployedTypeCounts`, `m_GardenTypeCounts` y `m_TypeScanAt`.
+- `LFPG_GroupManager.c`:
+  - `RecalibrateGroup` rellena los mapas solo con el flag activo;
+  - `RecalibrateCounters` escribe al terminar la pasada;
+  - `OnAdminQueueTick` escribe lo pendiente con un hueco mínimo de 60 s (`LFPG_STORAGE_COUNTS_MIN_GAP_MS`);
+  - `WriteStorageCounts()` hace `.tmp` y promoción con `CopyFile`, y registra un solo error hasta el
+    siguiente éxito.
+- `LFPG_VehicleProtection.c`: `CountGroupVehicles(groupID, byType, out unbound)` sobre `m_Queues` y `m_Bound`.

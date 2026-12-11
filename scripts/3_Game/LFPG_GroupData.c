@@ -70,6 +70,16 @@ class LFPG_GroupData
     [NonSerialized()]
     ref array<string> m_GardenItemNames;
 
+    // Classname -> count of the last RecalibrateGroup, only while
+    // m_StorageCountsEnabled (SPEC-F2). m_TypeScanAt: UTC stamp of that scan,
+    // "" until the first one.
+    [NonSerialized()]
+    ref map<string, int> m_DeployedTypeCounts;
+    [NonSerialized()]
+    ref map<string, int> m_GardenTypeCounts;
+    [NonSerialized()]
+    string m_TypeScanAt;
+
     void LFPG_GroupData()
     {
         m_GroupID = "";
@@ -85,6 +95,9 @@ class LFPG_GroupData
         m_FlagNetHigh = 0;
         m_DeployedItemNames = new array<string>;
         m_GardenItemNames = new array<string>;
+        m_DeployedTypeCounts = new map<string, int>;
+        m_GardenTypeCounts = new map<string, int>;
+        m_TypeScanAt = "";
     }
 
     // Genera nombre temporal para grupo recien creado

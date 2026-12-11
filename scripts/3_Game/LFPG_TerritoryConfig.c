@@ -31,7 +31,9 @@
 //           Off by default: absent keys keep it off.
 // v9 -> v10: event log for the panel's incident tray (m_EventsEnabled, SPEC-V2 §3).
 //           Off by default: absent key keeps it off.
-const int LFPG_CONFIG_VERSION = 10;
+// v10 -> v11: per-group storage counts for the panel (m_StorageCountsEnabled,
+//           admin/storage_counts.json, docs/SPEC-F2-storage-counts.md). Off by default.
+const int LFPG_CONFIG_VERSION = 11;
 
 // Decode a quoted JSON key with the engine, including escaped key names.
 class LFPG_ConfigKeyToken
@@ -159,6 +161,13 @@ class LFPG_TerritoryConfig
     // (m_AdminQueuePollSeconds). false: nothing is buffered, no folder, no file.
     bool m_EventsEnabled;
 
+    // --- Storage counts (v11) ---
+    // $profile:SimpleGroup/admin/storage_counts.json: per group, what counts
+    // toward the furniture limit by classname, plus protected vehicles by model.
+    // Built from the existing recalibration scan; no scan of its own.
+    // false: no per-type map, no file.
+    bool m_StorageCountsEnabled;
+
     // --- Timings ajustables (FIX M-2) ---
     int m_RpcThrottleMs;
     int m_PlayerSyncDelayMs;
@@ -277,6 +286,7 @@ class LFPG_TerritoryConfig
         m_AdminQueueEnabled = false;
         m_AdminQueuePollSeconds = 5;
         m_EventsEnabled = false;
+        m_StorageCountsEnabled = false;
 
         // FIX M-2: Magic numbers movidos a config
         m_RpcThrottleMs = 500;
@@ -673,6 +683,16 @@ class LFPG_TerritoryConfig
         return "$profile:SimpleGroup/events";
     }
 
+    static string GetStorageCountsPath()
+    {
+        return "$profile:SimpleGroup/admin/storage_counts.json";
+    }
+
+    static string GetStorageCountsTmpPath()
+    {
+        return "$profile:SimpleGroup/admin/storage_counts.json.tmp";
+    }
+
     static string GetAdminStatusPath()
     {
         return "$profile:SimpleGroup/admin/status.json";
@@ -868,6 +888,9 @@ class LFPG_TerritoryConfig
                 // Absent v10 key: the event log stays off.
                 if (keys.Find("m_EventsEnabled") < 0)
                     config.m_EventsEnabled = defaults.m_EventsEnabled;
+                // Absent v11 key: storage counts stay off.
+                if (keys.Find("m_StorageCountsEnabled") < 0)
+                    config.m_StorageCountsEnabled = defaults.m_StorageCountsEnabled;
             }
             else
             {
