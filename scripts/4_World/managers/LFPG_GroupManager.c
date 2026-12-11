@@ -1304,7 +1304,8 @@ class LFPG_GroupManager
     }
 
     // Same radius query the furniture recount uses. Resets remaining lifetime to max
-    // for objects at or above m_MinRefreshLifetime. Players, creatures and the flag are skipped.
+    // for objects at or above m_MinRefreshLifetime. Players, creatures, the flag and
+    // types in m_FurnitureExcludedTypes (vehicles aside) are skipped.
     // With vehicle protection on, vehicles and everything they carry are skipped too:
     // only the protected slots keep a vehicle alive.
     void RefreshBaseAroundFlag(LFPG_FlagBase flag)
@@ -1354,6 +1355,11 @@ class LFPG_GroupManager
                 if (refreshVehicle)
                     continue;
             }
+            // #20 design note: types excluded from the furniture limit (explosives,
+            // traps, traders, other mods' flags) are not part of the base and keep
+            // their own lifetime. Vehicles stay under the rule above.
+            if (!Transport.Cast(refreshEnt) && m_Config.IsTypeExcludedFromFurniture(refreshEnt))
+                continue;
 
             float lifeMax = refreshEnt.GetLifetimeMax();
             if (lifeMax < lifeThreshold)
