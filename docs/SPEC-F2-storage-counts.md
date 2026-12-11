@@ -1,6 +1,6 @@
 # SPEC F2 — `admin/storage_counts.json`
 
-Estado: **IMPLEMENTADA** en esta rama. Las preguntas de §6 las cerró el panel el 2026-12-11. Falta la prueba en DayZDiag (§7).
+Estado: **IMPLEMENTADA Y PROBADA** en DayZDiag el 2026-12-11 (§7.1). Las preguntas de §6 las cerró el panel ese mismo día.
 
 Plan 2.0 multiservidor, fase F2: SimpleGroup escribe un fichero nuevo con el recuento, por grupo, de lo
 que tiene desplegado en su territorio y de sus vehículos protegidos. El agente del panel lo lee. Regla del
@@ -131,6 +131,22 @@ recorrido en otra fase.
   - con `true`, el fichero aparece tras la pasada inicial y el panel lo parsea;
   - `sum(deployed_by_type) == deployed_total`;
   - un vehículo protegido aparece con su modelo.
+
+### 7.1 Resultado (2026-12-11, DayZDiag 1.30)
+
+- Compilación: `script_errors=0` y `missing_files=0`, sin `SCRIPT (E)` en la partida.
+- Flag ausente (config v7 migrada a v11): log `Storage counts: disabled`. La pasada completa no crea el
+  fichero.
+- Flag a `true`, con `m_RecalibrationIntervalSeconds` a 60 solo para la prueba. Se colocó una bandera T1
+  con su kit y en la zona aparecieron un SeaChest, un Barrel_Green, una WoodenCrate y un OffroadHatchback.
+  - 1.ª pasada: `deployed_by_type` {SeaChest:1, Barrel_Green:1, WoodenCrate:1}, que suma 3, igual a
+    `deployed_total`. Todavía sin vehículo en la cola: `vehicles_total` 0. Se excluyó el grupo sin bandera
+    y no quedó `.tmp`.
+  - 2.ª pasada: `vehicles_by_type` {OffroadHatchback:1}.
+  - Tras borrar los cuatro objetos: `deployed_total` 0, `vehicles_total` 1 y `vehicles_unbound` 1 (la
+    clave sigue en la cola hasta que se da por perdida).
+- No probado: un fallo de escritura del fichero (error de disco), muchos grupos (coste de la pasada) y la
+  escritura por `QueueRecalibrate` suelto con el hueco de 60 s.
 
 ## 8. Implementación
 
