@@ -3299,11 +3299,10 @@ class LFPG_GroupManager
         if (groupID == "")
             return;
 
-        // Si flag es null (RPC llego via PlayerBase), buscar la flag del grupo
-        if (!flag)
-        {
-            flag = GetGroupFlag(groupID);
-        }
+        // SG-24 (#20): the RPC may arrive through any flag, including a foreign
+        // one. Never trust it: always resolve the sender's own group flag
+        // (null outside the bubble; the sync then falls back to the saved position).
+        flag = GetGroupFlag(groupID);
 
         // Resolver player como fallback de rpcTarget cuando flag no esta disponible
         // (fuera de network bubble o aun no cargada tras restart)
