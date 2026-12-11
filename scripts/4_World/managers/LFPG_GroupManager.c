@@ -620,6 +620,9 @@ const int LFPG_FLAG_EXPIRY_DRIFT_SECONDS = 3600;
             else
             {
                 pFlag.SetGroupID("");
+                // R9-22 (#20): same as runtime abandonment. Without this a flag
+                // restored at full raise looks raised while Raise is refused.
+                pFlag.ResetRaiseProgress();
                 RegisterAbandonedFlag(pFlag);
                 abandonedDeclared = abandonedDeclared + 1;
             }
