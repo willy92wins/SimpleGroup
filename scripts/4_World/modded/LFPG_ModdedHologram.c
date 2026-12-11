@@ -116,6 +116,11 @@ modded class Hologram
             bool useGardenLimit = false;
             string gardenClass = "GardenPlot";
             bool isGarden = m_Parent.IsKindOf(gardenClass);
+            // SG-19 (#20): digging projects a GardenPlot while the tool is
+            // m_Parent; judge the projected plot, not the shovel.
+            EntityAI projected = GetProjectionEntity();
+            if (!isGarden && projected && projected.IsKindOf(gardenClass))
+                isGarden = true;
 
             if (isGarden && LFPG_ClientGroupCache.s_EnablePlots)
             {
