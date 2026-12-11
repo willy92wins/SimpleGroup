@@ -155,7 +155,7 @@ class LFPG_FlagBase extends ItemBase
                     string dissolveMsg = "EEDelete: dissolving group=";
                     dissolveMsg = dissolveMsg + m_GroupID;
                     LFPG_Log.Info(dissolveMsg);
-                    mgr.DissolveGroup(m_GroupID);
+                    mgr.DissolveGroup(m_GroupID, LFPG_DISSOLVE_FLAG_DELETED);
                 }
                 else
                 {

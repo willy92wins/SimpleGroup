@@ -158,7 +158,7 @@ class LFPG_ActionDestroyFlag extends ActionContinuousBase
 
         // Destroying a duplicate must never dissolve the real flag's group.
         if (mgr.GetGroupFlag(groupID) == flag)
-            mgr.DissolveGroup(groupID);
+            mgr.DissolveGroup(groupID, LFPG_DISSOLVE_LEADER_DESTROY);
         else
             mgr.ReleaseUnregisteredFlag(flag);
 

@@ -64,6 +64,29 @@ const string LFPG_NAME_ALLOWED_CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMN
 // El prefijo # garantiza que no colisiona con IDs reales (que usan grp_)
 const string LFPG_ABANDONED_GROUP = "#ABANDONED#";
 
+// ----- Dissolve reasons (R9-18) -----
+// With the boot safety net armed (groups file did not load) only deliberate
+// dissolves run: an admin, the last member leaving, the leader destroying the
+// flag. Automatic ones (flag deleted by expiry or destruction, orphan, stale)
+// are refused until the next boot.
+const int LFPG_DISSOLVE_FLAG_DELETED  = 1; // automatic: EEDelete (expiry, destroyed)
+const int LFPG_DISSOLVE_ORPHAN        = 2; // automatic: orphan after 3 strikes
+const int LFPG_DISSOLVE_STALE         = 3; // automatic: flag gone, found by the kit
+const int LFPG_DISSOLVE_ADMIN         = 4; // deliberate: panel/admin queue
+const int LFPG_DISSOLVE_LAST_MEMBER   = 5; // deliberate: last member left or removed
+const int LFPG_DISSOLVE_LEADER_DESTROY = 6; // deliberate: leader destroys own flag
+
+static bool LFPG_IsAutomaticDissolve(int reason)
+{
+    if (reason == LFPG_DISSOLVE_FLAG_DELETED)
+        return true;
+    if (reason == LFPG_DISSOLVE_ORPHAN)
+        return true;
+    if (reason == LFPG_DISSOLVE_STALE)
+        return true;
+    return false;
+}
+
 // ----- Placement block reasons (cliente) -----
 // Usados por LFPG_ClientGroupCache.NotifyPlacementBlocked para mostrar
 // la notificacion correcta al jugador cuando el Hologram bloquea placement.
