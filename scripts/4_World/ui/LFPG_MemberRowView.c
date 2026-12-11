@@ -58,6 +58,15 @@ class LFPG_MemberRowController extends ViewController
             sameMember = true;
         }
 
+        bool sameIdentifiedMember = false;
+        if (sameMember && m_MemberUID != "")
+        {
+            sameIdentifiedMember = true;
+        }
+
+        string prevLeaderTag = LeaderTag;
+        string prevMemberName = MemberName;
+
         m_MemberUID = uid;
         m_IsLeader = isLeader;
         m_IsSelf = isLocalPlayer;
@@ -79,11 +88,17 @@ class LFPG_MemberRowController extends ViewController
             MemberName = MemberName + youTag;
         }
 
-        string propStar = "LeaderTag";
-        NotifyPropertyChanged(propStar);
+        if (!sameIdentifiedMember || LeaderTag != prevLeaderTag)
+        {
+            string propStar = "LeaderTag";
+            NotifyPropertyChanged(propStar);
+        }
 
-        string propName = "MemberName";
-        NotifyPropertyChanged(propName);
+        if (!sameIdentifiedMember || MemberName != prevMemberName)
+        {
+            string propName = "MemberName";
+            NotifyPropertyChanged(propName);
+        }
 
         // Botones: solo visibles si el local es lider Y esta fila no es el local
         bool showButtons = false;
