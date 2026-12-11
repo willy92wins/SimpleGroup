@@ -708,20 +708,6 @@ class LFPG_TerritoryConfig
     // JsonSerializer turns omitted arrays into allocated empty arrays, even
     // when the destination was null. Capture top-level key presence from the
     // same validated JSON snapshot so an explicit [] remains an admin choice.
-    static bool FindListKeys(string raw, out bool hasNoBase, out bool hasCounted, out bool hasNoDrop)
-    {
-        hasNoBase = false;
-        hasCounted = false;
-        hasNoDrop = false;
-        array<string> keys;
-        if (!FindTopLevelKeys(raw, keys))
-            return false;
-        hasNoBase = keys.Find("m_NoBaseRequiredTypes") >= 0;
-        hasCounted = keys.Find("m_FurnitureCountedTypes") >= 0;
-        hasNoDrop = keys.Find("m_NoDropInForeignTerritoryTypes") >= 0;
-        return true;
-    }
-
     // Scan only engine-validated JSON; decode escaped names with the same parser.
     static bool FindTopLevelKeys(string raw, out array<string> keys)
     {
