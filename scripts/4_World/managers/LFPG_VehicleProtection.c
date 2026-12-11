@@ -134,6 +134,36 @@ class LFPG_VehicleProtection
         return "$profile:SimpleGroup/vehicles.json.bak";
     }
 
+    // SPEC-F2: the group's queued vehicles by model, read from the vehicles the
+    // last scans bound. A key no scan bound this session, or whose vehicle is
+    // gone, counts in unbound. Returns the queue length.
+    int CountGroupVehicles(string groupID, map<string, int> byType, out int unbound)
+    {
+        unbound = 0;
+        array<string> countQueue;
+        if (!m_Queues.Find(groupID, countQueue) || !countQueue)
+            return 0;
+        int total = countQueue.Count();
+        int i;
+        Transport countVehicle;
+        string countType;
+        int countPrev;
+        for (i = 0; i < total; i = i + 1)
+        {
+            countVehicle = null;
+            if (!m_Bound.Find(countQueue[i], countVehicle) || !countVehicle)
+            {
+                unbound = unbound + 1;
+                continue;
+            }
+            countType = countVehicle.GetType();
+            countPrev = 0;
+            byType.Find(countType, countPrev);
+            byType.Set(countType, countPrev + 1);
+        }
+        return total;
+    }
+
     bool IsLoaded()
     {
         return m_Loaded;

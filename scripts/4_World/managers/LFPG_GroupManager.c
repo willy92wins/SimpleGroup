@@ -87,7 +87,11 @@ class LFPG_GroupManager
     static const float LFPG_BATTERY_SCHED_SEC = 1.0;
     static const int LFPG_BATTERY_DRAIN_PERIOD_MS = 10000;
     // See FlagExpiryDrifted.
-    static const int LFPG_FLAG_EXPIRY_DRIFT_SECONDS = 3600;
+    static // SPEC-F2 storage_counts.json format version and minimum gap between writes
+// triggered by single-group recalibrations.
+const int LFPG_STORAGE_COUNTS_VERSION = 1;
+const int LFPG_STORAGE_COUNTS_MIN_GAP_MS = 60000;
+const int LFPG_FLAG_EXPIRY_DRIFT_SECONDS = 3600;
     protected ref Timer m_BatteryTickTimer;
 
     // Admin command channel (ADMIN-QUEUE.md v1). Both stay null unless
@@ -99,6 +103,11 @@ class LFPG_GroupManager
     protected ref LFPG_EventLog m_EventLog;
     // Why the last SaveGroups attempt failed; empty when it did not fail.
     protected string m_LastSaveError;
+    // SPEC-F2 storage_counts.json: a single-group recalibration marks it dirty;
+    // the poll tick writes it at most once per LFPG_STORAGE_COUNTS_MIN_GAP_MS.
+    protected bool m_StorageCountsDirty;
+    protected int m_StorageCountsWrittenAt;
+    protected bool m_StorageCountsErrorLogged;
 
     // T3 con bateria drenando, independiente de grupos: incluye banderas
     // abandonadas, pendientes y las de grupos disueltos. Refs debiles: una
@@ -320,8 +329,17 @@ class LFPG_GroupManager
             LFPG_Log.Info("Event log: disabled");
         }
 
-        // Admin command channel and event log share one Timer, not the validation tick.
-        if (m_Config.m_AdminQueueEnabled || m_Config.m_EventsEnabled)
+        if (m_Config.m_StorageCountsEnabled)
+        {
+            LFPG_Log.Info("Storage counts: enabled, " + LFPG_TerritoryConfig.GetStorageCountsPath());
+        }
+        else
+        {
+            LFPG_Log.Info("Storage counts: disabled");
+        }
+
+        // Admin command channel, event log and storage counts share one Timer, not the validation tick.
+        if (m_Config.m_AdminQueueEnabled || m_Config.m_EventsEnabled || m_Config.m_StorageCountsEnabled)
         {
             m_AdminQueueTimer = new Timer(CALL_CATEGORY_GAMEPLAY);
             float adminPollSec = m_Config.m_AdminQueuePollSeconds;
@@ -650,6 +668,12 @@ class LFPG_GroupManager
             m_AdminQueue.Poll();
         if (m_EventLog)
             m_EventLog.Flush();
+        if (m_StorageCountsDirty && m_Config && m_Config.m_StorageCountsEnabled)
+        {
+            int sinceWrite = GetGame().GetTime() - m_StorageCountsWrittenAt;
+            if (m_StorageCountsWrittenAt == 0 || sinceWrite >= LFPG_STORAGE_COUNTS_MIN_GAP_MS)
+                WriteStorageCounts();
+        }
     }
 
     // A placement the server refused (SPEC-V2 §3 build_blocked). Memory only;
@@ -1933,6 +1957,17 @@ class LFPG_GroupManager
         group.m_DeployedItemNames.Clear();
         group.m_GardenItemNames.Clear();
 
+        bool countTypes = m_Config && m_Config.m_StorageCountsEnabled;
+        if (countTypes)
+        {
+            if (!group.m_DeployedTypeCounts)
+                group.m_DeployedTypeCounts = new map<string, int>;
+            if (!group.m_GardenTypeCounts)
+                group.m_GardenTypeCounts = new map<string, int>;
+            group.m_DeployedTypeCounts.Clear();
+            group.m_GardenTypeCounts.Clear();
+        }
+
         int objCount = m_RecalObjectBuffer.Count();
         int j;
         for (j = 0; j < objCount; j = j + 1)
@@ -1960,12 +1995,16 @@ class LFPG_GroupManager
                     gardenCount = gardenCount + 1;
                     LFPG_DeployTracker.TrackGarden(ent, groupID);
                     group.m_GardenItemNames.Insert(gardenName);
+                    if (countTypes)
+                        AddTypeCount(group.m_GardenTypeCounts, ent);
                 }
                 else
                 {
                     deployCount = deployCount + 1;
                     LFPG_DeployTracker.Track(ent, groupID);
                     group.m_DeployedItemNames.Insert(gardenName);
+                    if (countTypes)
+                        AddTypeCount(group.m_DeployedTypeCounts, ent);
                 }
                 continue;
             }
@@ -1982,6 +2021,8 @@ class LFPG_GroupManager
                 gardenCount = gardenCount + 1;
                 LFPG_DeployTracker.TrackGarden(ent, groupID);
                 group.m_GardenItemNames.Insert(ghName);
+                if (countTypes)
+                    AddTypeCount(group.m_GardenTypeCounts, ent);
                 continue;
             }
 
@@ -1991,7 +2032,15 @@ class LFPG_GroupManager
                 LFPG_DeployTracker.Track(ent, groupID);
                 string furnName = ent.GetDisplayName();
                 group.m_DeployedItemNames.Insert(furnName);
+                if (countTypes)
+                    AddTypeCount(group.m_DeployedTypeCounts, ent);
             }
+        }
+
+        if (countTypes)
+        {
+            group.m_TypeScanAt = LFPG_InventorySnapshot.UtcStamp();
+            m_StorageCountsDirty = true;
         }
 
         bool changed = (group.m_DeployedCount != deployCount || group.m_GardenPlotCount != gardenCount);
@@ -2028,6 +2077,119 @@ class LFPG_GroupManager
             RecalibrateGroup(groupID);
         }
         LFPG_Log.Info("Counter recalibration (all groups) complete.");
+        if (m_Config && m_Config.m_StorageCountsEnabled)
+            WriteStorageCounts();
+    }
+
+    protected static void AddTypeCount(map<string, int> counts, EntityAI ent)
+    {
+        if (!counts || !ent)
+            return;
+        string typeName = ent.GetType();
+        int prev = 0;
+        counts.Find(typeName, prev);
+        counts.Set(typeName, prev + 1);
+    }
+
+    protected static string TypeCountsJson(map<string, int> counts)
+    {
+        string json = "{";
+        if (counts)
+        {
+            int count = counts.Count();
+            int i;
+            for (i = 0; i < count; i = i + 1)
+            {
+                if (i > 0)
+                    json = json + ",";
+                json = json + LFPG_InventorySnapshot.JsonString(counts.GetKey(i)) + ":" + counts.GetElement(i).ToString();
+            }
+        }
+        return json + "}";
+    }
+
+    // SPEC-F2: writes $profile:SimpleGroup/admin/storage_counts.json whole,
+    // through a .tmp promoted with CopyFile (the groups.json pattern). Groups
+    // without a flag or not yet scanned are left out.
+    protected void WriteStorageCounts()
+    {
+        m_StorageCountsDirty = false;
+        m_StorageCountsWrittenAt = GetGame().GetTime();
+        if (m_StorageCountsWrittenAt == 0)
+            m_StorageCountsWrittenAt = 1;
+
+        array<string> parts = new array<string>;
+        string head = "{\"v\":" + LFPG_STORAGE_COUNTS_VERSION.ToString();
+        head = head + ",\"written_at\":" + LFPG_InventorySnapshot.JsonString(LFPG_InventorySnapshot.UtcStamp());
+        head = head + ",\"scope\":\"furniture_limit\"";
+        head = head + ",\"scan_interval_s\":" + m_Config.m_RecalibrationIntervalSeconds.ToString();
+        head = head + ",\"groups\":[";
+        parts.Insert(head);
+
+        bool first = true;
+        int groupCount = m_Groups.Count();
+        int i;
+        for (i = 0; i < groupCount; i = i + 1)
+        {
+            string groupID = m_Groups.GetKey(i);
+            LFPG_GroupData group = m_Groups.GetElement(i);
+            if (!group || group.m_TypeScanAt == "" || !GetGroupFlag(groupID))
+                continue;
+
+            map<string, int> vehicleTypes = new map<string, int>;
+            int vehiclesUnbound = 0;
+            int vehiclesTotal = 0;
+            if (m_VehicleProtection)
+                vehiclesTotal = m_VehicleProtection.CountGroupVehicles(groupID, vehicleTypes, vehiclesUnbound);
+
+            string entry = "";
+            if (!first)
+                entry = ",";
+            first = false;
+            entry = entry + "{\"group\":" + LFPG_InventorySnapshot.JsonString(groupID);
+            entry = entry + ",\"scanned_at\":" + LFPG_InventorySnapshot.JsonString(group.m_TypeScanAt);
+            entry = entry + ",\"deployed_total\":" + group.m_DeployedCount.ToString();
+            entry = entry + ",\"garden_total\":" + group.m_GardenPlotCount.ToString();
+            entry = entry + ",\"deployed_by_type\":" + TypeCountsJson(group.m_DeployedTypeCounts);
+            entry = entry + ",\"garden_by_type\":" + TypeCountsJson(group.m_GardenTypeCounts);
+            entry = entry + ",\"vehicles_total\":" + vehiclesTotal.ToString();
+            entry = entry + ",\"vehicles_by_type\":" + TypeCountsJson(vehicleTypes);
+            entry = entry + ",\"vehicles_unbound\":" + vehiclesUnbound.ToString() + "}";
+            parts.Insert(entry);
+        }
+        parts.Insert("]}\n");
+
+        string error = "";
+        string adminDir = LFPG_TerritoryConfig.GetAdminDir();
+        if (!FileExist(adminDir))
+            MakeDirectory(adminDir);
+        string tmpPath = LFPG_TerritoryConfig.GetStorageCountsTmpPath();
+        string finalPath = LFPG_TerritoryConfig.GetStorageCountsPath();
+        if (!FileExist(adminDir))
+        {
+            error = "cannot create " + adminDir;
+        }
+        else if (!LFPG_InventorySnapshot.WriteParts(tmpPath, parts))
+        {
+            error = "cannot write " + tmpPath;
+        }
+        else if (!CopyFile(tmpPath, finalPath))
+        {
+            if (FileExist(finalPath))
+                DeleteFile(finalPath);
+            if (!CopyFile(tmpPath, finalPath))
+                error = "cannot promote " + tmpPath;
+        }
+
+        if (error != "")
+        {
+            if (!m_StorageCountsErrorLogged)
+                LFPG_Log.Error("Storage counts: " + error);
+            m_StorageCountsErrorLogged = true;
+            return;
+        }
+        DeleteFile(tmpPath);
+        m_StorageCountsErrorLogged = false;
     }
 
     // FIX G-3: Queue on-demand para un solo grupo (invocado al crear/dissolver/upgrade)
