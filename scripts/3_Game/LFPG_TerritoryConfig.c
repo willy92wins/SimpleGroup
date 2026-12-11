@@ -33,7 +33,8 @@
 //           Off by default: absent key keeps it off.
 // v10 -> v11: per-group storage counts for the panel (m_StorageCountsEnabled,
 //           admin/storage_counts.json, docs/SPEC-F2-storage-counts.md). Off by default.
-const int LFPG_CONFIG_VERSION = 11;
+// v11 -> v12: timing lines for the load test (m_PerfLogEnabled, #10). Off by default.
+const int LFPG_CONFIG_VERSION = 12;
 
 // Decode a quoted JSON key with the engine, including escaped key names.
 class LFPG_ConfigKeyToken
@@ -168,6 +169,11 @@ class LFPG_TerritoryConfig
     // false: no per-type map, no file.
     bool m_StorageCountsEnabled;
 
+    // --- Perf log (v12) ---
+    // One script-log line per full save and per full recalibration with its
+    // duration, for the 100-120 player load test (#10). false: no timing.
+    bool m_PerfLogEnabled;
+
     // --- Timings ajustables (FIX M-2) ---
     int m_RpcThrottleMs;
     int m_PlayerSyncDelayMs;
@@ -287,6 +293,7 @@ class LFPG_TerritoryConfig
         m_AdminQueuePollSeconds = 5;
         m_EventsEnabled = false;
         m_StorageCountsEnabled = false;
+        m_PerfLogEnabled = false;
 
         // FIX M-2: Magic numbers movidos a config
         m_RpcThrottleMs = 500;
@@ -891,6 +898,8 @@ class LFPG_TerritoryConfig
                 // Absent v11 key: storage counts stay off.
                 if (keys.Find("m_StorageCountsEnabled") < 0)
                     config.m_StorageCountsEnabled = defaults.m_StorageCountsEnabled;
+                if (keys.Find("m_PerfLogEnabled") < 0)
+                    config.m_PerfLogEnabled = defaults.m_PerfLogEnabled;
             }
             else
             {
