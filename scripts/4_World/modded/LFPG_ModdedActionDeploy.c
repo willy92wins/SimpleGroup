@@ -101,6 +101,13 @@ modded class ActionDeployObject
     // ------------------------------------------------------------------------
     override bool ActionConditionContinue(ActionData action_data)
     {
+        // SG-19 (#20): digging a garden is an ActionDeployObject whose main item is
+        // the tool, not the plot. The plot has its own gate (garden limit, own and
+        // foreign territory) in LFPG_ModdedGardenPlot; the furniture gate here would
+        // judge the shovel against the furniture limit.
+        if (ActionDigGardenPlot.Cast(this))
+            return super.ActionConditionContinue(action_data);
+
         if (g_Game.IsDedicatedServer())
         {
             if (action_data && action_data.m_Player && action_data.m_Player.IsPlacingServer() && action_data.m_MainItem)
