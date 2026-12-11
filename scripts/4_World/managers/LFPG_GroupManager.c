@@ -3864,10 +3864,20 @@ const int LFPG_FLAG_EXPIRY_DRIFT_SECONDS = 3600;
         if (IsFutureGroupsFile(finalPath) || IsFutureGroupsFile(tmpPath) || IsFutureGroupsFile(bakPath))
             return false;
         int count;
+        // SG-05 (#20): a final that does not verify (copy cut short) is recovered
+        // only from a tmp that verifies on its own: the final goes aside as
+        // .corrupt and the tmp branch below promotes the tmp. Without a verified
+        // tmp the server stays read-only for the administrator, as before.
+        if (FileExist(finalPath) && !ReadGroupsFile(finalPath, count))
+        {
+            if (!FileExist(tmpPath) || !ReadGroupsFile(tmpPath, count))
+                return false;
+            if (!MoveAside(finalPath, ".corrupt"))
+                return false;
+            LFPG_Log.Error("groups.json did not verify; kept as groups.json.corrupt. Recovering from the verified groups.json.tmp.");
+        }
         if (FileExist(finalPath))
         {
-            if (!ReadGroupsFile(finalPath, count))
-                return false;
             // Final wins; preserve an interrupted/unused tmp, even if truncated.
             if (FileExist(tmpPath) && !MoveAside(tmpPath, ".discarded"))
                 return false;
