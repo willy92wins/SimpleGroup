@@ -87,11 +87,11 @@ class LFPG_GroupManager
     static const float LFPG_BATTERY_SCHED_SEC = 1.0;
     static const int LFPG_BATTERY_DRAIN_PERIOD_MS = 10000;
     // See FlagExpiryDrifted.
-    static // SPEC-F2 storage_counts.json format version and minimum gap between writes
-// triggered by single-group recalibrations.
-const int LFPG_STORAGE_COUNTS_VERSION = 1;
-const int LFPG_STORAGE_COUNTS_MIN_GAP_MS = 60000;
-const int LFPG_FLAG_EXPIRY_DRIFT_SECONDS = 3600;
+    static const int LFPG_FLAG_EXPIRY_DRIFT_SECONDS = 3600;
+    // SPEC-F2 storage_counts.json format version and minimum gap between writes
+    // triggered by single-group recalibrations.
+    static const int LFPG_STORAGE_COUNTS_VERSION = 1;
+    static const int LFPG_STORAGE_COUNTS_MIN_GAP_MS = 60000;
     protected ref Timer m_BatteryTickTimer;
 
     // Admin command channel (ADMIN-QUEUE.md v1). Both stay null unless
