@@ -377,6 +377,15 @@ class LFPG_TerritoryConfig
         if (m_RecalibrationIntervalSeconds > 3600)
             m_RecalibrationIntervalSeconds = 3600;
 
+        // R9-20 (#20): the base refresh runs once per recalibration interval. An
+        // object whose max lifetime is below that interval but at or above the
+        // threshold would be refreshed too late and could expire in between.
+        if (m_MinRefreshLifetime >= 0 && m_MinRefreshLifetime < m_RecalibrationIntervalSeconds)
+        {
+            LFPG_Log.Error("Config: m_MinRefreshLifetime " + m_MinRefreshLifetime.ToString() + " is below m_RecalibrationIntervalSeconds; using " + m_RecalibrationIntervalSeconds.ToString() + ". Edit config.json to silence this.");
+            m_MinRefreshLifetime = m_RecalibrationIntervalSeconds;
+        }
+
         // Timings configurables
         if (m_RpcThrottleMs < 100)
             m_RpcThrottleMs = 100;
