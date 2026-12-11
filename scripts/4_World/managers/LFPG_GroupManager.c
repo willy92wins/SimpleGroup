@@ -739,16 +739,20 @@ class LFPG_GroupManager
         return m_GroupsLoadFailed;
     }
 
-    // Shared tail of an admin order: the change is applied, now it must be on disk.
+    // Shared tail of an admin order: the change is applied in memory. The admin
+    // queue holds this ok and saves once for its whole poll (AdminSaveBatch);
+    // only then is the ok written, or turned into failed if that save fails.
     protected string AdminSaveResult(string okDetail, out string detail)
     {
-        if (SaveGroupsIfDirty())
-        {
-            detail = okDetail;
-            return "ok";
-        }
-        detail = okDetail + "; applied in memory, save failed, will retry";
-        return "failed";
+        MarkDirty();
+        detail = okDetail;
+        return "ok";
+    }
+
+    // The single groups save of an admin poll. True when groups.json is on disk.
+    bool AdminSaveBatch()
+    {
+        return SaveGroupsIfDirty();
     }
 
     // Same path as a player leaving: leadership passes to the oldest member and

@@ -60,6 +60,25 @@ class LFPG_AdminOrder
     int m_QueuedAt;
 };
 
+// Result of one order of a poll, held until the poll's single groups save.
+class LFPG_AdminHeldResult
+{
+    string m_InPath;
+    string m_OutPath;
+    string m_Id;
+    int m_Version;
+    string m_Result;
+    string m_Detail;
+    ref array<string> m_DataParts;
+    bool m_IsEdit;
+    // ok of remove_member / dissolve_group: only final once groups.json is saved.
+    bool m_NeedsSave;
+    string m_Action;
+    string m_GroupId;
+    string m_PlayerUid;
+    string m_Actor;
+};
+
 class LFPG_AdminStatus
 {
     int m_Version;
@@ -218,14 +237,23 @@ class LFPG_AdminQueue
         int count = m_Names.Count();
         if (count > LFPG_ADMIN_QUEUE_MAX_PER_POLL)
             count = LFPG_ADMIN_QUEUE_MAX_PER_POLL;
+        // SG-25: every order of the poll is applied first, then groups.json is
+        // saved once, then each result is written. An ok result still means
+        // "applied and saved" (ADMIN-QUEUE.md): no outbox is written before the
+        // save, and if the save fails every ok that needed it becomes failed.
+        array<ref LFPG_AdminHeldResult> held = new array<ref LFPG_AdminHeldResult>;
         int i;
         for (i = 0; i < count; i = i + 1)
         {
-            // Stop at once if the server started shutting down mid-batch.
+            // Stop taking orders if the server started shutting down mid-batch;
+            // the ones already applied are still saved and answered below.
             if (m_Manager.IsShuttingDown())
-                return;
-            ProcessOrder(m_Names[i]);
+                break;
+            LFPG_AdminHeldResult one = ProcessOrder(m_Names[i]);
+            if (one)
+                held.Insert(one);
         }
+        FinishOrders(held);
 
         // V2b (§1.5): queued edits of players who are back, then the sweep
         // of queues that have been waiting more than 30 days.
@@ -240,7 +268,9 @@ class LFPG_AdminQueue
         }
     }
 
-    protected void ProcessOrder(string fileName)
+    // Runs one order and returns its result to be written after the poll's
+    // save, or null when there is nothing to answer.
+    protected LFPG_AdminHeldResult ProcessOrder(string fileName)
     {
         string id = fileName.Substring(0, 32);
         string inPath = LFPG_TerritoryConfig.GetAdminInboxDir() + "/" + fileName;
@@ -251,7 +281,7 @@ class LFPG_AdminQueue
         {
             DeleteFile(inPath);
             LFPG_Log.Info("Admin order " + id + ": result already in outbox, inbox entry removed");
-            return;
+            return null;
         }
 
         string detail = "";
@@ -259,6 +289,7 @@ class LFPG_AdminQueue
         int resultVersion = LFPG_ADMIN_QUEUE_VERSION;
         array<string> dataParts = null;
         bool isEdit = false;
+        bool savesGroups = false;
         string action = "";
         string groupId = "";
         string playerUid = "";
@@ -373,12 +404,14 @@ class LFPG_AdminQueue
                 {
                     // 3. Same path as the player leaving on their own.
                     result = m_Manager.AdminRemoveMember(groupId, playerUid, detail);
+                    savesGroups = true;
                 }
             }
             else if (action == "dissolve_group")
             {
                 // 4. Group gone, flag stays abandoned.
                 result = m_Manager.AdminDissolveGroup(groupId, detail);
+                savesGroups = true;
             }
             else
             {
@@ -387,23 +420,67 @@ class LFPG_AdminQueue
             }
         }
 
-        // 5. Result first, then remove the order. A queued order keeps waiting
-        // in pending/ and gets its final result later in the same outbox file.
-        // The order is deleted even if the write fails: running it again would
-        // answer with a misleading result. The panel times out to unknown.
-        WriteResult(outPath, resultVersion, id, result, detail, dataParts, isEdit);
-        if (!DeleteFile(inPath))
-            LFPG_Log.Error("Admin order " + id + ": cannot delete the inbox entry");
+        // 5. The result waits for the poll's save (FinishOrders).
+        LFPG_AdminHeldResult held = new LFPG_AdminHeldResult();
+        held.m_InPath = inPath;
+        held.m_OutPath = outPath;
+        held.m_Id = id;
+        held.m_Version = resultVersion;
+        held.m_Result = result;
+        held.m_Detail = detail;
+        held.m_DataParts = dataParts;
+        held.m_IsEdit = isEdit;
+        held.m_NeedsSave = savesGroups && result == "ok";
+        held.m_Action = action;
+        held.m_GroupId = groupId;
+        held.m_PlayerUid = playerUid;
+        held.m_Actor = actor;
+        return held;
+    }
 
-        string logMsg = "Admin order " + id + " " + action;
-        if (groupId != "")
-            logMsg = logMsg + " group=" + groupId;
-        if (playerUid != "")
-            logMsg = logMsg + " uid=" + playerUid;
-        logMsg = logMsg + " by " + actor + ": " + result;
-        if (detail != "")
-            logMsg = logMsg + " (" + detail + ")";
-        LFPG_Log.Info(logMsg);
+    // One groups save for the whole poll, then every result. Result first,
+    // then remove the order. A queued order keeps waiting in pending/ and gets
+    // its final result later in the same outbox file. The order is deleted
+    // even if the write fails: running it again would answer with a misleading
+    // result. The panel times out to unknown.
+    protected void FinishOrders(array<ref LFPG_AdminHeldResult> held)
+    {
+        int n = held.Count();
+        int i;
+        bool needsSave = false;
+        for (i = 0; i < n; i = i + 1)
+        {
+            if (held[i].m_NeedsSave)
+                needsSave = true;
+        }
+        bool saved = true;
+        if (needsSave)
+            saved = m_Manager.AdminSaveBatch();
+
+        for (i = 0; i < n; i = i + 1)
+        {
+            LFPG_AdminHeldResult one = held[i];
+            string result = one.m_Result;
+            string detail = one.m_Detail;
+            if (one.m_NeedsSave && !saved)
+            {
+                result = "failed";
+                detail = detail + "; applied in memory, save failed, will retry";
+            }
+            WriteResult(one.m_OutPath, one.m_Version, one.m_Id, result, detail, one.m_DataParts, one.m_IsEdit);
+            if (!DeleteFile(one.m_InPath))
+                LFPG_Log.Error("Admin order " + one.m_Id + ": cannot delete the inbox entry");
+
+            string logMsg = "Admin order " + one.m_Id + " " + one.m_Action;
+            if (one.m_GroupId != "")
+                logMsg = logMsg + " group=" + one.m_GroupId;
+            if (one.m_PlayerUid != "")
+                logMsg = logMsg + " uid=" + one.m_PlayerUid;
+            logMsg = logMsg + " by " + one.m_Actor + ": " + result;
+            if (detail != "")
+                logMsg = logMsg + " (" + detail + ")";
+            LFPG_Log.Info(logMsg);
+        }
     }
     // {"m_Version":..,"m_Id":..,"m_Result":..,"m_Detail":..[,"m_Data":..]}
     protected array<string> BuildResultParts(int version, string id, string result, string detail, array<string> dataParts)
