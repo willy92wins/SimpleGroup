@@ -20,7 +20,15 @@ plan: un solo escritor por fichero. Este fichero solo lo escribe SimpleGroup y n
   (`m_DeployedItemNames`, `m_GardenItemNames`, `[NonSerialized]`). No guarda el classname.
 - **Cuándo corre.** `RecalibrateCounters` (:2021) recorre todos los grupos al primer tick tras la carga y
   luego cada `m_RecalibrationIntervalSeconds` (por defecto 1800 s, `LFPG_TerritoryConfig.c:235`).
-  `QueueRecalibrate(groupID)` (:2034) lo lanza bajo demanda para un grupo.
+  `QueueRecalibrate(groupID)` lo lanza bajo demanda para un grupo. Solo lo llaman dos sitios:
+  - `LFPG_KitQuota.Reconcile`, tras desplegar FenceKit, WatchtowerKit o ShelterKit
+    (`scripts/4_World/modded/LFPG_ModdedKits.c:42`);
+  - el crafteo de una WoodenCrate dentro de un territorio
+    (`scripts/4_World/modded/LFPG_ModdedDropRules.c:171`).
+
+  Crear un grupo o colocar su bandera **no** recalibra. Consecuencia: un grupo recién creado no aparece en
+  `storage_counts.json` hasta la siguiente pasada completa (como mucho `m_RecalibrationIntervalSeconds`),
+  salvo que antes despliegue uno de esos kits o craftee una WoodenCrate.
 - **Tipos de mueble configurados.** `m_FurnitureCountedTypes` por defecto: `WoodenCrate`, `SeaChest`,
   `Barrel_ColorBase` (`LFPG_TerritoryConfig.c:266-268`).
 - **Vehículos.** `LFPG_VehicleProtection` guarda por grupo las claves persistentes (`m_Queues`, :45) y, en
