@@ -141,8 +141,16 @@ class LFPG_MemberRowController extends ViewController
 
         m_IsOnline = isOnline;
 
-        // A recycled row must not keep the previous member's confirm.
-        if (!sameMember)
+        // A recycled row or a hidden action must not keep a pending confirm.
+        bool resetActions = !sameMember;
+        if (!showButtons)
+        {
+            if (m_KickConfirmUntil > 0 || m_TransferConfirmUntil > 0 || m_KickHover || m_TransferHover)
+                resetActions = true;
+            m_KickHover = false;
+            m_TransferHover = false;
+        }
+        if (resetActions)
         {
             m_KickConfirmUntil = 0;
             m_TransferConfirmUntil = 0;
@@ -275,6 +283,12 @@ class LFPG_MemberRowController extends ViewController
         }
         if (!transferArmed)
         {
+            // Both prompts say "Confirm?". Switching action cancels the other.
+            if (m_KickConfirmUntil > 0)
+            {
+                m_KickConfirmUntil = 0;
+                SetCaption("BtnKickLabel", "#STR_LFPG_UI_KICK");
+            }
             m_TransferConfirmUntil = nowTransfer + 3000;
             SetCaption("BtnTransferLabel", "#STR_LFPG_UI_CONFIRM_TRANSFER");
             PaintRowButtons();
@@ -330,6 +344,12 @@ class LFPG_MemberRowController extends ViewController
         }
         if (!kickArmed)
         {
+            // Both prompts say "Confirm?". Switching action cancels the other.
+            if (m_TransferConfirmUntil > 0)
+            {
+                m_TransferConfirmUntil = 0;
+                SetCaption("BtnTransferLabel", "#STR_LFPG_UI_TRANSFER");
+            }
             m_KickConfirmUntil = nowKick + 3000;
             SetCaption("BtnKickLabel", "#STR_LFPG_UI_CONFIRM_KICK");
             PaintRowButtons();
