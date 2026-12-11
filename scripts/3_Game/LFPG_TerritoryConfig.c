@@ -652,6 +652,19 @@ class LFPG_TerritoryConfig
         return "$profile:SimpleGroup/groups.json.bak";
     }
 
+    // F1 (#20): second backup slot. Saves alternate between .bak and .bak2 so
+    // one save never rewrites both the final and the only cold copy.
+    static string GetGroupsBackup2Path()
+    {
+        return "$profile:SimpleGroup/groups.json.bak2";
+    }
+
+    // Holds "1" or "2": the backup slot written last (newest backup).
+    static string GetGroupsBackupSlotPath()
+    {
+        return "$profile:SimpleGroup/groups.json.bakslot";
+    }
+
     static string GetAdminDir()
     {
         return "$profile:SimpleGroup/admin";
