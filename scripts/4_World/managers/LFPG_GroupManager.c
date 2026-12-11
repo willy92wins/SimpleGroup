@@ -2453,17 +2453,17 @@ class LFPG_GroupManager
                 m_GroupNames.Remove(releasedNameKey);
         }
 
+        // SG-13: detach both counters before ObjectDelete. An inline EEDelete
+        // could otherwise send a lightweight sync after GROUP_DISSOLVED and
+        // repopulate the client cache. Clear even if the objects survive (I-23).
+        LFPG_DeployTracker.ClearByGroup(groupID);
+
         // Destruir objetos desplegados si la config lo indica
         // ANTES de UnregisterFlag - DestroyDeployedObjects usa GetGroupFlag()
         if (m_Config && m_Config.m_DestroyDeployedOnDissolve)
         {
             DestroyDeployedObjects(group);
         }
-
-        // FIX I-23: Limpiar las entries del tracker para este grupo
-        // (si m_DestroyDeployedOnDissolve=false, los objetos sobreviven pero el tracker
-        // queda apuntando a un grupo disuelto; sin Clear quedarian como huerfanos)
-        LFPG_DeployTracker.ClearByGroup(groupID);
 
         // The vehicle queue belongs to the group: icons go off, lifetimes stay.
         if (m_VehicleProtection)
@@ -3831,7 +3831,7 @@ class LFPG_GroupManager
     }
 
     // FIX G-5: Destruir TODOS los deployables del grupo (BBB + GardenPlot + tracked items)
-    // No solo BBB. Usa el tracker como fuente de verdad + scan proximity como backup.
+    // Selection uses nearby entities and the flag position cache, not the deploy tracker.
     protected void DestroyDeployedObjects(LFPG_GroupData group)
     {
         LFPG_FlagBase flag = GetGroupFlag(group.m_GroupID);
