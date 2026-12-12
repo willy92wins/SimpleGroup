@@ -724,16 +724,6 @@ class LFPG_GroupManager
             m_EventLog.Flush();
     }
 
-    // SPEC-V2 §1.5: inventory snapshot of a live player when the logout
-    // finishes. Only with the channel enabled (fail-closed). Runs during
-    // shutdown too: the snapshot is what the panel shows after a restart.
-    void OnPlayerDisconnecting(PlayerBase player, string steam64, string playerName)
-    {
-        if (!m_Config || !m_Config.m_AdminQueueEnabled)
-            return;
-        LFPG_InventorySnapshot.WriteDisconnectSnapshot(player, steam64, playerName);
-    }
-
     bool IsGroupsLoadFailed()
     {
         return m_GroupsLoadFailed;
@@ -2088,7 +2078,7 @@ class LFPG_GroupManager
 
         if (countTypes)
         {
-            group.m_TypeScanAt = LFPG_InventorySnapshot.UtcStamp();
+            group.m_TypeScanAt = LFPG_JsonText.UtcStamp();
             m_StorageCountsDirty = true;
         }
 
@@ -2189,7 +2179,7 @@ class LFPG_GroupManager
             {
                 if (i > 0)
                     json = json + ",";
-                json = json + LFPG_InventorySnapshot.JsonString(counts.GetKey(i)) + ":" + counts.GetElement(i).ToString();
+                json = json + LFPG_JsonText.JsonString(counts.GetKey(i)) + ":" + counts.GetElement(i).ToString();
             }
         }
         return json + "}";
@@ -2207,7 +2197,7 @@ class LFPG_GroupManager
 
         array<string> parts = new array<string>;
         string head = "{\"v\":" + LFPG_STORAGE_COUNTS_VERSION.ToString();
-        head = head + ",\"written_at\":" + LFPG_InventorySnapshot.JsonString(LFPG_InventorySnapshot.UtcStamp());
+        head = head + ",\"written_at\":" + LFPG_JsonText.JsonString(LFPG_JsonText.UtcStamp());
         head = head + ",\"scope\":\"furniture_limit\"";
         head = head + ",\"scan_interval_s\":" + m_Config.m_RecalibrationIntervalSeconds.ToString();
         head = head + ",\"groups\":[";
@@ -2233,8 +2223,8 @@ class LFPG_GroupManager
             if (!first)
                 entry = ",";
             first = false;
-            entry = entry + "{\"group\":" + LFPG_InventorySnapshot.JsonString(groupID);
-            entry = entry + ",\"scanned_at\":" + LFPG_InventorySnapshot.JsonString(group.m_TypeScanAt);
+            entry = entry + "{\"group\":" + LFPG_JsonText.JsonString(groupID);
+            entry = entry + ",\"scanned_at\":" + LFPG_JsonText.JsonString(group.m_TypeScanAt);
             entry = entry + ",\"deployed_total\":" + group.m_DeployedCount.ToString();
             entry = entry + ",\"garden_total\":" + group.m_GardenPlotCount.ToString();
             entry = entry + ",\"deployed_by_type\":" + TypeCountsJson(group.m_DeployedTypeCounts);
@@ -2256,7 +2246,7 @@ class LFPG_GroupManager
         {
             error = "cannot create " + adminDir;
         }
-        else if (!LFPG_InventorySnapshot.WriteParts(tmpPath, parts))
+        else if (!LFPG_JsonText.WriteParts(tmpPath, parts))
         {
             error = "cannot write " + tmpPath;
         }
