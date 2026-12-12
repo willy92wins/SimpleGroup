@@ -2270,6 +2270,9 @@ class LFPG_GroupManager
 
         if (error != "")
         {
+            // Retry on the existing poll timer, even if no group is scanned
+            // again. Keep the attempt timestamp so the minimum gap still applies.
+            m_StorageCountsDirty = true;
             if (!m_StorageCountsErrorLogged)
                 LFPG_Log.Error("Storage counts: " + error);
             m_StorageCountsErrorLogged = true;
