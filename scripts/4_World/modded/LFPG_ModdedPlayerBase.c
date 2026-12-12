@@ -1,11 +1,7 @@
 // ============================================================================
 // LFPG_ModdedPlayerBase.c - 4_World/modded
-// Sync de datos de grupo al reconectar - usa EEInit() de la entidad jugador
-//
-// OPTIMIZACION vs MissionGameplay.OnInit():
-//  En OnInit() el PlayerBase puede no existir aun en el server.
-//  EEInit() se dispara cuando la entidad del jugador esta lista.
-//  Garantiza que GetIdentity() funciona y podemos enviar RPCs.
+// A new player runs EEInit; a reconnect during logout reuses the entity
+// and runs OnReconnect instead. Both need the delayed server snapshot.
 // ============================================================================
 
 modded class PlayerBase
@@ -20,11 +16,23 @@ modded class PlayerBase
     // addressed by path to the old one end in not_found "character changed".
     bool m_LFPG_SavedCharacter;
 
+    #ifdef SERVER
+    int m_LFPG_SyncGeneration;
+
     override void EEInit()
     {
         super.EEInit();
+        LFPG_QueuePlayerSync();
+    }
 
-        #ifdef SERVER
+    override void OnReconnect()
+    {
+        super.OnReconnect();
+        LFPG_QueuePlayerSync();
+    }
+
+    protected void LFPG_QueuePlayerSync()
+    {
         // FIX M-2: delay configurable
         int delayMs = 2000;
         LFPG_GroupManager mgrInit = LFPG_GroupManager.Get();
@@ -34,9 +42,12 @@ modded class PlayerBase
             if (cfgInit && cfgInit.m_PlayerSyncDelayMs > 0)
                 delayMs = cfgInit.m_PlayerSyncDelayMs;
         }
-        GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).CallLater(LFPG_DelayedPlayerSync, delayMs, false, this);
-        #endif
+        // Retire outdated callbacks for this player only. Removing the global
+        // callback from the queue would affect other players joining as well.
+        m_LFPG_SyncGeneration = m_LFPG_SyncGeneration + 1;
+        GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).CallLater(LFPG_DelayedPlayerSync, delayMs, false, this, m_LFPG_SyncGeneration);
     }
+    #endif
 
     // RPCs via PlayerBase: permite enviar/recibir sin depender de la flag entity
     // Server: rutea C2S RPCs (Leave, Kick, Transfer, RequestData) al GroupManager
@@ -70,10 +81,12 @@ modded class PlayerBase
 };
 
 // Funcion global para el CallLater (no se puede pasar metodo de modded class)
-// El delay de 2s asegura que la identidad este disponible
-void LFPG_DelayedPlayerSync(PlayerBase player)
+#ifdef SERVER
+void LFPG_DelayedPlayerSync(PlayerBase player, int generation)
 {
     if (!player)
+        return;
+    if (generation != player.m_LFPG_SyncGeneration)
         return;
 
     PlayerIdentity identity = player.GetIdentity();
@@ -88,3 +101,4 @@ void LFPG_DelayedPlayerSync(PlayerBase player)
 
     mgr.OnPlayerJoined(playerUID, player);
 }
+#endif
