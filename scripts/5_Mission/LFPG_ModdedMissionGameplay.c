@@ -76,6 +76,11 @@ modded class MissionGameplay
         if (!GetGame())
             return;
 
+        // OnUpdate runs even when both group menus are closed.
+        LFPG_GroupPanel openPanel = LFPG_GroupPanel.GetInstance();
+        if (!openPanel && !LFPG_GroupNameDialog.GetInstance())
+            return;
+
         PlayerBase watched = PlayerBase.Cast(GetGame().GetPlayer());
         bool playerBad = true;
         if (watched)
@@ -91,7 +96,6 @@ modded class MissionGameplay
 
         UIManager ui = GetGame().GetUIManager();
 
-        LFPG_GroupPanel openPanel = LFPG_GroupPanel.GetInstance();
         if (openPanel)
         {
             bool panelMenuGone = true;
