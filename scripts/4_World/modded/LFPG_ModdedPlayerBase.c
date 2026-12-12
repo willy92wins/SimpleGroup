@@ -6,16 +6,6 @@
 
 modded class PlayerBase
 {
-    // Server only: identity data kept when the logout starts (the identity
-    // can be gone when it finishes). Used by the admin disconnect snapshot.
-    string m_LFPG_LogoutPlainId;
-    string m_LFPG_LogoutName;
-    // Server only: set when this character was loaded from the database
-    // (OnClientReadyEvent / OnClientReconnectEvent). A character without it
-    // is new (first spawn, respawn after death, wipe): queued admin edits
-    // addressed by path to the old one end in not_found "character changed".
-    bool m_LFPG_SavedCharacter;
-
     #ifdef SERVER
     int m_LFPG_SyncGeneration;
 
