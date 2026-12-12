@@ -698,17 +698,6 @@ class LFPG_TerritoryConfig
         return "$profile:SimpleGroup/admin/outbox";
     }
 
-    static string GetAdminSnapshotsDir()
-    {
-        return "$profile:SimpleGroup/admin/snapshots";
-    }
-
-    // SPEC-V2 §1.5: edits for a disconnected player, pending/<steam64>/<id>.json.
-    static string GetAdminPendingDir()
-    {
-        return "$profile:SimpleGroup/admin/pending";
-    }
-
     static string GetEventsDir()
     {
         return "$profile:SimpleGroup/events";

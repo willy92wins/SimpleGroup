@@ -129,8 +129,8 @@ class LFPG_EventLog
     protected static string EventHead(string type)
     {
         string line = "{\"v\":" + LFPG_EVENTS_VERSION.ToString();
-        line = line + ",\"t\":" + LFPG_InventorySnapshot.JsonString(LFPG_InventorySnapshot.UtcStamp());
-        line = line + ",\"type\":" + LFPG_InventorySnapshot.JsonString(type);
+        line = line + ",\"t\":" + LFPG_JsonText.JsonString(LFPG_JsonText.UtcStamp());
+        line = line + ",\"type\":" + LFPG_JsonText.JsonString(type);
         return line;
     }
 
@@ -163,7 +163,7 @@ class LFPG_EventLog
             return;
         m_LastSaveError = detail;
         string line = EventHead("save_failed");
-        line = line + ",\"detail\":" + LFPG_InventorySnapshot.JsonString(detail) + "}";
+        line = line + ",\"detail\":" + LFPG_JsonText.JsonString(detail) + "}";
         m_Lines.Insert(line);
     }
 
@@ -192,11 +192,11 @@ class LFPG_EventLog
             if (!entry || entry.m_Count <= 0)
                 continue;
             string line = EventHead("build_blocked");
-            line = line + ",\"uid\":" + LFPG_InventorySnapshot.JsonString(entry.m_Uid);
-            line = line + ",\"group\":" + LFPG_InventorySnapshot.JsonString(entry.m_Group);
+            line = line + ",\"uid\":" + LFPG_JsonText.JsonString(entry.m_Uid);
+            line = line + ",\"group\":" + LFPG_JsonText.JsonString(entry.m_Group);
             line = line + ",\"count\":" + entry.m_Count.ToString();
-            line = line + ",\"kind\":" + LFPG_InventorySnapshot.JsonString(entry.m_Kind);
-            line = line + ",\"reason\":" + LFPG_InventorySnapshot.JsonString(entry.m_Reason) + "}";
+            line = line + ",\"kind\":" + LFPG_JsonText.JsonString(entry.m_Kind);
+            line = line + ",\"reason\":" + LFPG_JsonText.JsonString(entry.m_Reason) + "}";
             m_Lines.Insert(line);
         }
         m_Blocked.Clear();
