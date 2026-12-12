@@ -158,7 +158,7 @@ class LFPG_GroupManager
     protected bool m_SaveScheduled;
     // Only this live session may finish its own verified pending promotion.
     protected bool m_HasVerifiedGroupsTmp;
-    // F1 (#20): backup slot written last (1 = .bak, 2 = .bak2, 0 = unknown).
+    // F1 (#20): last written or recovered slot (1 = .bak, 2 = .bak2, 0 = unknown).
     protected int m_LastBackupSlot;
 
     // One-shot boot audit after initial restoration. Pending registration also
@@ -3990,16 +3990,26 @@ class LFPG_GroupManager
                 if (!MoveAside(tmpPath, ".discarded"))
                     return false;
             }
-            if (FileExist(bakPath) && !ReadGroupsFile(bakPath, count))
+            bool validBak = FileExist(bakPath);
+            if (validBak && !ReadGroupsFile(bakPath, count))
             {
                 if (!MoveAside(bakPath, ".corrupt"))
                     return false;
+                validBak = false;
             }
-            if (FileExist(bak2Path) && !ReadGroupsFile(bak2Path, count))
+            bool validBak2 = FileExist(bak2Path);
+            if (validBak2 && !ReadGroupsFile(bak2Path, count))
             {
                 if (!MoveAside(bak2Path, ".corrupt"))
                     return false;
+                validBak2 = false;
             }
+            // The first save after recovery creates a final without rotating.
+            // On restart the marker can still point away from the only good copy.
+            if (validBak && !validBak2)
+                m_LastBackupSlot = 1;
+            else if (validBak2 && !validBak)
+                m_LastBackupSlot = 2;
             return true;
         }
         if (FileExist(tmpPath))
@@ -4019,17 +4029,36 @@ class LFPG_GroupManager
                     return false;
                 // Failure to remove tmp is recoverable: next boot final still wins.
                 DeleteFile(tmpPath);
+                // Keep a verified backup cold if possible. None is required:
+                // the promoted final has already verified.
+                PreferVerifiedBackup();
                 return true;
             }
         }
-        // Newest valid backup first. Backups present but none valid: refuse.
+        return PreferVerifiedBackup();
+    }
+
+    protected void RememberBackupSlot(string path)
+    {
+        m_LastBackupSlot = 1;
+        if (path == LFPG_TerritoryConfig.GetGroupsBackup2Path())
+            m_LastBackupSlot = 2;
+    }
+
+    // Without a final or tmp, refuse only if backups exist but none verify.
+    protected bool PreferVerifiedBackup()
+    {
+        int count;
         array<string> backups = BackupPathsNewestFirst();
         if (backups.Count() == 0)
             return true;
         for (int b = 0; b < backups.Count(); b = b + 1)
         {
             if (ReadGroupsFile(backups[b], count))
+            {
+                RememberBackupSlot(backups[b]);
                 return true;
+            }
         }
         return false;
     }
@@ -4064,7 +4093,7 @@ class LFPG_GroupManager
         return LFPG_TerritoryConfig.GetGroupsBackupPath();
     }
 
-    // Existing backup files, the one written last first (per the marker).
+    // Existing backups, preferring the last written or recovered slot.
     protected array<string> BackupPathsNewestFirst()
     {
         array<string> paths = new array<string>;
@@ -4534,15 +4563,9 @@ class LFPG_GroupManager
                     if (ValidateGroupsData(fileData))
                     {
                         loaded = true;
-                        if (!FileExist(filePath))
-                        {
-                            // Preserve the backup; the next successful save promotes it.
-                            LFPG_Log.Info("groups.json missing; loaded verified backup " + bakPath + " (including zero groups).");
-                        }
-                        else
-                        {
-                            LFPG_Log.Info("Primary groups.json unusable; loaded from backup " + bakPath + ".");
-                        }
+                        // The first save must use the actual source for v1 migration.
+                        RememberBackupSlot(bakPath);
+                        LFPG_Log.Info("groups.json missing; loaded verified backup " + bakPath + " (including zero groups).");
                     }
                 }
             }
