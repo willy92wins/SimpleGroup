@@ -3432,6 +3432,8 @@ class LFPG_GroupManager
         for (int u = 0; u < unrestrictedCount; u = u + 1)
             rules.Write(m_Config.m_UnrestrictedTypes[u]);
         rules.Write(LFPG_PLACEMENT_RULES_END);
+        // Optional suffix, including for players without a group.
+        rules.Write(m_Config.EnabledNotifications);
         rules.Send(player, LFPG_RPC_S2C_PLACEMENT_RULES, true, player.GetIdentity());
     }
 
@@ -3793,6 +3795,9 @@ class LFPG_GroupManager
 
         ScriptRPC rpc = new ScriptRPC();
         rpc.Write(msg);
+        // An action can fail before the delayed join sync reaches this player.
+        if (m_Config)
+            rpc.Write(m_Config.EnabledNotifications);
         rpc.Send(player, LFPG_RPC_S2C_ERROR_MSG, true, target);
     }
 

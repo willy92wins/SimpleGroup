@@ -34,7 +34,8 @@
 // v10 -> v11: per-group storage counts for the panel (m_StorageCountsEnabled,
 //           admin/storage_counts.json, docs/SPEC-F2-storage-counts.md). Off by default.
 // v11 -> v12: timing lines for the load test (m_PerfLogEnabled, #10). Off by default.
-const int LFPG_CONFIG_VERSION = 12;
+// v12 -> v13: server-wide message channel. Omitted or zero uses local chat.
+const int LFPG_CONFIG_VERSION = 13;
 
 // Decode a quoted JSON key with the engine, including escaped key names.
 class LFPG_ConfigKeyToken
@@ -174,6 +175,9 @@ class LFPG_TerritoryConfig
     // duration, for the 100-120 player load test (#10). false: no timing.
     bool m_PerfLogEnabled;
 
+    // 0 = chat local del jugador, 1 = notificaciones de DayZ.
+    int EnabledNotifications;
+
     // --- Timings ajustables (FIX M-2) ---
     int m_RpcThrottleMs;
     int m_PlayerSyncDelayMs;
@@ -294,6 +298,7 @@ class LFPG_TerritoryConfig
         m_EventsEnabled = false;
         m_StorageCountsEnabled = false;
         m_PerfLogEnabled = false;
+        EnabledNotifications = 0;
 
         // FIX M-2: Magic numbers movidos a config
         m_RpcThrottleMs = 500;
@@ -308,6 +313,8 @@ class LFPG_TerritoryConfig
     void ComputeDerivedValues()
     {
         // Sanity checks
+        if (EnabledNotifications != 1)
+            EnabledNotifications = 0;
         if (m_MaxGroupSize < 1)
             m_MaxGroupSize = 1;
         if (m_MaxGroupSize > 20)
@@ -926,6 +933,8 @@ class LFPG_TerritoryConfig
                     config.m_StorageCountsEnabled = defaults.m_StorageCountsEnabled;
                 if (keys.Find("m_PerfLogEnabled") < 0)
                     config.m_PerfLogEnabled = defaults.m_PerfLogEnabled;
+                if (keys.Find("EnabledNotifications") < 0)
+                    config.EnabledNotifications = defaults.EnabledNotifications;
             }
             else
             {

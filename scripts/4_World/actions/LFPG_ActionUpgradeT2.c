@@ -1,6 +1,6 @@
 // ============================================================================
 // LFPG_ActionUpgradeT2.c - 4_World/actions
-// Upgrade T1 -> T2: SledgeHammer + WoodenLog + Rope en slots
+// Upgrade T1 -> T2: SledgeHammer + 1 WoodenLog + 3 WoodenPlank + 10 Nail
 // Patron: LFPG_ActionUpgradeSolarPanel (LFPowerGrid v0.7.47)
 // ============================================================================
 
@@ -83,14 +83,7 @@ class LFPG_ActionUpgradeT2 extends ActionContinuousBase
         if (!LFPG_ActionGuards.IsPlayerInFlagGroup(player, flag))
             return false;
 
-        string slotLog = "LFPG_FlagLog";
-        EntityAI logAtt = flag.FindAttachmentBySlotName(slotLog);
-        if (!logAtt)
-            return false;
-
-        string slotRope = "LFPG_FlagRope";
-        EntityAI ropeAtt = flag.FindAttachmentBySlotName(slotRope);
-        if (!ropeAtt)
+        if (!LFPG_ActionGuards.HasT2UpgradeMaterials(flag))
             return false;
 
         return true;
@@ -145,14 +138,7 @@ class LFPG_ActionUpgradeT2 extends ActionContinuousBase
         if (groupID != flag.GetGroupID())
             return;
 
-        string slotLog = "LFPG_FlagLog";
-        EntityAI logAtt = flag.FindAttachmentBySlotName(slotLog);
-        if (!logAtt)
-            return;
-
-        string slotRope = "LFPG_FlagRope";
-        EntityAI ropeAtt = flag.FindAttachmentBySlotName(slotRope);
-        if (!ropeAtt)
+        if (!LFPG_ActionGuards.HasT2UpgradeMaterials(flag))
             return;
 
         string newClass = "LFPG_Flag_T2";

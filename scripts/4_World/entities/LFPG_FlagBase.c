@@ -545,6 +545,10 @@ class LFPG_FlagBase extends ItemBase
     // Convierte de raiseProgress (0=down,1=up) a vanillaPhase (0=up,1=down)
     protected void UpdateAnimationPhase(float raiseProgress)
     {
+        // Only T2 has no moving cloth.
+        if (GetTier() == 2)
+            return;
+
         float vanillaPhase = 1.0 - raiseProgress;
         string animName = "flag_mast";
         SetAnimationPhase(animName, vanillaPhase);

@@ -70,9 +70,7 @@ class LFPG_ActionRaiseFlag extends ActionContinuousBase
             // FIX I-8: via ToolMatcher para aceptar variantes mod
             if (LFPG_IsSledgeHammer(handsEntity) && flag.GetTier() == 1 && LFPG_ActionGuards.IsPlayerInFlagGroup(player, flag))
             {
-                string slotLog = "LFPG_FlagLog";
-                string slotRope = "LFPG_FlagRope";
-                if (flag.FindAttachmentBySlotName(slotLog) && flag.FindAttachmentBySlotName(slotRope))
+                if (LFPG_ActionGuards.HasT2UpgradeMaterials(flag))
                     return false;
             }
             if (LFPG_IsPickaxe(handsEntity) && flag.GetTier() == 2 && LFPG_ActionGuards.IsPlayerInFlagGroup(player, flag))

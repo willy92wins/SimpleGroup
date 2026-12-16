@@ -88,7 +88,12 @@ modded class ActionDeployObject
                 {
                     vector pos = holoLocal.GetProjectionPosition();
                     if (LFPG_IsDeployBlockedClient(item, pos))
+                    {
+                        // Same throttle as the hologram when both see the denial.
+                        if (LFPG_FlagKit_T1.Cast(item) && LFPG_ClientGroupCache.IsNoBaseRequiredCached(item))
+                            LFPG_ClientGroupCache.NotifyPlacementBlocked(LFPG_BLOCK_OTHER_TERRITORY);
                         return false;
+                    }
                 }
             }
         }
@@ -113,7 +118,8 @@ modded class ActionDeployObject
             if (action_data && action_data.m_Player && action_data.m_Player.IsPlacingServer() && action_data.m_MainItem)
             {
                 LFPG_GroupManager kitMgr = LFPG_GroupManager.Get();
-                if (LFPG_FlagKit_T1.Cast(action_data.m_MainItem) && kitMgr && !kitMgr.CanMutateGroups())
+                LFPG_FlagKit_T1 flagKit = LFPG_FlagKit_T1.Cast(action_data.m_MainItem);
+                if (flagKit && kitMgr && !kitMgr.CanMutateGroups())
                 {
                     kitMgr.SendGroupsUnavailable(action_data.m_Player);
                     return false;
@@ -122,8 +128,18 @@ modded class ActionDeployObject
                 if (holoServer)
                 {
                     vector pos = holoServer.GetProjectionPosition();
-                    if (LFPG_IsDeployBlockedServer(action_data.m_Player, action_data.m_MainItem, pos))
-                        return false;
+                    bool blocked = LFPG_IsDeployBlockedServer(action_data.m_Player, action_data.m_MainItem, pos);
+                    if (!blocked)
+                        blocked = !super.ActionConditionContinue(action_data);
+
+                    // Both the deploy gate and vanilla CanBePlaced can cancel before
+                    // OnFinishProgressServer. Only report an actual, reachable overlap.
+                    if (blocked && flagKit && kitMgr && flagKit.LFPG_IsPlacementInReach(action_data.m_Player, pos))
+                    {
+                        if (kitMgr.IsPositionInTerritory(pos))
+                            kitMgr.SendErrorToPlayer(action_data.m_Player.GetIdentity(), action_data.m_Player, LFPG_GetBlockReasonMsg(LFPG_BLOCK_OTHER_TERRITORY));
+                    }
+                    return !blocked;
                 }
             }
         }

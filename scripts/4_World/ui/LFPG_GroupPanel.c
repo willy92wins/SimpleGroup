@@ -527,12 +527,7 @@ class LFPG_GroupPanel extends ScriptViewMenu
 
         if (!LFPG_ClientGroupCache.HasGroup())
         {
-            // FIX I-16: Feedback visual en vez de silent no-op
-            float duration = 4.0;
-            string title = "#STR_LFPG_MOD_NAME";
-            string body = "#STR_LFPG_BUILD_NO_TERRITORY";
-            string icon = "set:dayz_gui image:ui_info";
-            NotificationSystem.AddNotificationExtended(duration, title, body, icon);
+            LFPG_ClientGroupCache.ShowMessage("#STR_LFPG_BUILD_NO_TERRITORY", 4.0);
             LFPG_Log.Debug("GroupPanel.Toggle: no group in cache.");
             return;
         }

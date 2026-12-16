@@ -64,6 +64,12 @@ class LFPG_FlagKit_T1 extends ItemBase
         return 5.0;
     }
 
+    bool LFPG_IsPlacementInReach(PlayerBase player, vector position)
+    {
+        float placementDistanceSq = vector.DistanceSq(player.GetPosition(), position);
+        return placementDistanceSq <= LFPG_MAX_PLACEMENT_DISTANCE * LFPG_MAX_PLACEMENT_DISTANCE;
+    }
+
     override bool CanBePlaced(Man player, vector position)
     {
         if (!super.CanBePlaced(player, position))
@@ -73,8 +79,7 @@ class LFPG_FlagKit_T1 extends ItemBase
         if (!pb)
             return false;
         #ifdef SERVER
-        float placementDistanceSq = vector.DistanceSq(pb.GetPosition(), position);
-        if (!(placementDistanceSq <= LFPG_MAX_PLACEMENT_DISTANCE * LFPG_MAX_PLACEMENT_DISTANCE))
+        if (!LFPG_IsPlacementInReach(pb, position))
             return false;
         PlayerIdentity identity = pb.GetIdentity();
         LFPG_GroupManager mgr = LFPG_GroupManager.Get();

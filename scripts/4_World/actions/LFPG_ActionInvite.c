@@ -17,6 +17,12 @@ class LFPG_ActionInvite extends ActionInteractBase
         m_Text = text;
     }
 
+    // Keep invite on the single-click input, even if a mod changes the base class.
+    override typename GetInputType()
+    {
+        return InteractActionInput;
+    }
+
     override void CreateConditionComponents()
     {
         m_ConditionItem = new CCINone;

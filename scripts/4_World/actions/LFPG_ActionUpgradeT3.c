@@ -1,6 +1,6 @@
 // ============================================================================
 // LFPG_ActionUpgradeT3.c - 4_World/actions
-// Upgrade T2 -> T3: Pickaxe + 6 Firewood + 60 Nails + 10 Stones + vanilla flag
+// Upgrade T2 -> T3: Pickaxe + 3 WoodenLogs + 1 Rope + 60 Nails + 10 Stones + vanilla flag
 // (LFPG_ActionGuards.HasT3UpgradeMaterials); the flag moves to the T3 (UpgradeFlag)
 // ActionContinuousBase: mantener F (patron vanilla ActionBuildPart)
 // Client usa Cache, server valida en OnFinishProgressServer

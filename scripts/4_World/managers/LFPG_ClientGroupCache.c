@@ -56,6 +56,7 @@ class LFPG_ClientGroupCache
     static ref array<string> s_NoBaseRequiredTypes;  // lista A: sin grupo/zona propia OK, pero bloquea en ajena
     static ref array<string> s_UnrestrictedTypes;    // lista B: sin restriccion alguna
     static bool s_PlacementRulesReceived;
+    protected static bool s_EnabledNotifications;
     static ref array<string> s_FurnitureExcludedTypes;
 
     // Item names para tooltip UI (solo desde full sync)
@@ -68,6 +69,7 @@ class LFPG_ClientGroupCache
     static void Init()
     {
         s_PlacementRulesReceived = false;
+        s_EnabledNotifications = false;
         s_FurnitureExcludedTypes = new array<string>;
         s_NoBaseRequiredTypes = new array<string>;
         s_UnrestrictedTypes = new array<string>;
@@ -304,14 +306,26 @@ class LFPG_ClientGroupCache
 
         // Usa el helper comun para mantener los mensajes consistentes entre
         // hologram, drop flow y server-side OnPlacementComplete
-        string msg = LFPG_GetBlockReasonMsg(reason);
-        if (msg == "")
+        ShowMessage(LFPG_GetBlockReasonMsg(reason), 4.0);
+    }
+
+    // One local channel for placement hints, panel feedback and targeted RPCs.
+    static void ShowMessage(string msg, float duration)
+    {
+        if (msg == "" || GetGame().IsDedicatedServer())
             return;
 
-        float duration = 4.0;
         string title = "#STR_LFPG_MOD_NAME";
-        string icon = "set:dayz_gui image:ui_info";
-        NotificationSystem.AddNotificationExtended(duration, title, msg, icon);
+        if (s_EnabledNotifications)
+        {
+            string icon = "set:dayz_gui image:ui_info";
+            NotificationSystem.AddNotificationExtended(duration, title, msg, icon);
+            return;
+        }
+
+        string line = "[" + Widget.TranslateString(title) + "] ";
+        line = line + Widget.TranslateString(msg);
+        GetGame().Chat(line, "colorAction");
     }
 
     static bool CanDeploy()
@@ -473,6 +487,15 @@ class LFPG_ClientGroupCache
         }
     }
 
+    // Older senders end at the rules marker or message. EOF can also read as zero.
+    protected static void ReadNotificationMode(ParamsReadContext ctx)
+    {
+        int mode = 0;
+        if (!ctx.Read(mode))
+            mode = 0;
+        s_EnabledNotifications = (mode == 1);
+    }
+
     protected static void HandlePlacementRules(ParamsReadContext ctx)
     {
         int count = 0;
@@ -521,6 +544,7 @@ class LFPG_ClientGroupCache
             return;
         if (endMarker != LFPG_PLACEMENT_RULES_END)
             return;
+        ReadNotificationMode(ctx);
         s_FurnitureExcludedTypes = received;
         s_NoBaseRequiredTypes = noBaseTypes;
         s_UnrestrictedTypes = unrestrictedTypes;
@@ -872,13 +896,11 @@ class LFPG_ClientGroupCache
     protected static void HandleErrorMsg(ParamsReadContext ctx)
     {
         string msg = "";
-        ctx.Read(msg);
-
-        // Mostrar notificacion al jugador via NotificationSystem vanilla
-        // FIX M-5: icono default para mejor UX
-        float duration = 5.0;
-        string title = "#STR_LFPG_MOD_NAME";
-        string icon = "set:dayz_gui image:ui_info";
-        NotificationSystem.AddNotificationExtended(duration, title, msg, icon);
+        if (!ctx.Read(msg))
+            return;
+        if (msg == "")
+            return;
+        ReadNotificationMode(ctx);
+        ShowMessage(msg, 5.0);
     }
 };

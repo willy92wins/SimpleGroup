@@ -54,27 +54,39 @@ class LFPG_ActionGuards
         return mgr.IsOwnedRegisteredFlag(flag);
     }
 
-    // T2 -> T3 upgrade materials attached to the flag: 6 Firewood, 60 Nails, 10 Stones and a
-    // vanilla flag that is not ruined. Shared by the upgrade action and by Raise/Lower, which
-    // yield to the upgrade only when it would pass.
+    // Upgrades and Raise/Lower share these checks on both sides.
+    // CfgSlots limits each material stack to the amount consumed by the upgrade.
+    static bool HasUpgradeQuantity(LFPG_FlagBase flag, string slotName, int required)
+    {
+        ItemBase material = ItemBase.Cast(flag.FindAttachmentBySlotName(slotName));
+        if (!material)
+            return false;
+
+        return material.GetQuantity() >= required;
+    }
+
+    static bool HasT2UpgradeMaterials(LFPG_FlagBase flag)
+    {
+        if (!flag)
+            return false;
+        if (!HasUpgradeQuantity(flag, "LFPG_FlagLog", 1))
+            return false;
+        if (!HasUpgradeQuantity(flag, "LFPG_FlagPlanks", 3))
+            return false;
+        return HasUpgradeQuantity(flag, "LFPG_FlagNailsT2", 10);
+    }
+
     static bool HasT3UpgradeMaterials(LFPG_FlagBase flag)
     {
         if (!flag)
             return false;
-
-        string slotFW = "LFPG_FlagFirewood";
-        ItemBase fwItem = ItemBase.Cast(flag.FindAttachmentBySlotName(slotFW));
-        if (!fwItem || fwItem.GetQuantity() < 6)
+        if (!HasUpgradeQuantity(flag, "LFPG_FlagLogsT3", 3))
             return false;
-
-        string slotNails = "LFPG_FlagNails";
-        ItemBase nailsItem = ItemBase.Cast(flag.FindAttachmentBySlotName(slotNails));
-        if (!nailsItem || nailsItem.GetQuantity() < 60)
+        if (!flag.FindAttachmentBySlotName("LFPG_FlagRope"))
             return false;
-
-        string slotStones = "LFPG_FlagStones";
-        ItemBase stonesItem = ItemBase.Cast(flag.FindAttachmentBySlotName(slotStones));
-        if (!stonesItem || stonesItem.GetQuantity() < 10)
+        if (!HasUpgradeQuantity(flag, "LFPG_FlagNails", 60))
+            return false;
+        if (!HasUpgradeQuantity(flag, "LFPG_FlagStones", 10))
             return false;
 
         string slotBanner = "Material_FPole_Flag";

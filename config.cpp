@@ -20,36 +20,50 @@ class CfgSlots
     {
         name = "LFPG_FlagLog";
         displayName = "$STR_CfgVehicles_WoodenLog0";
-        ghostIcon = "woodenlog";
+        ghostIcon = "set:dayz_inventory image:woodenlog";
         stackMax = 1;
+    };
+    class Slot_LFPG_FlagPlanks
+    {
+        name = "LFPG_FlagPlanks";
+        displayName = "$STR_CfgVehicles_WoodenPlank0";
+        ghostIcon = "set:dayz_inventory image:planks";
+        stackMax = 3;
+    };
+    class Slot_LFPG_FlagNailsT2
+    {
+        name = "LFPG_FlagNailsT2";
+        displayName = "$STR_CfgVehicles_Nail0";
+        ghostIcon = "set:dayz_inventory image:nails";
+        stackMax = 10;
+    };
+    // T2 -> T3 upgrade slots
+    class Slot_LFPG_FlagLogsT3
+    {
+        name = "LFPG_FlagLogsT3";
+        displayName = "$STR_CfgVehicles_WoodenLog0";
+        ghostIcon = "set:dayz_inventory image:woodenlog";
+        stackMax = 3;
     };
     class Slot_LFPG_FlagRope
     {
         name = "LFPG_FlagRope";
         displayName = "$STR_CfgVehicles_Rope0";
-        ghostIcon = "rope";
+        ghostIcon = "set:dayz_inventory image:rope";
         stackMax = 1;
-    };
-    // T2 -> T3 upgrade slots
-    class Slot_LFPG_FlagFirewood
-    {
-        name = "LFPG_FlagFirewood";
-        displayName = "$STR_CfgVehicles_Firewood0";
-        ghostIcon = "firewood";
-        stackMax = 6;
     };
     class Slot_LFPG_FlagNails
     {
         name = "LFPG_FlagNails";
         displayName = "$STR_CfgVehicles_Nail0";
-        ghostIcon = "nails";
+        ghostIcon = "set:dayz_inventory image:nails";
         stackMax = 60;
     };
     class Slot_LFPG_FlagStones
     {
         name = "LFPG_FlagStones";
         displayName = "$STR_CfgVehicles_Stone0";
-        ghostIcon = "stones";
+        ghostIcon = "set:dayz_inventory image:stones";
         stackMax = 10;
     };
     // Electric T3 power slot (drawn by ProxyLFPG_FlagBattery, CfgNonAIVehicles below)
@@ -128,7 +142,7 @@ class CfgVehicles
             {
                 source = "user";
                 animPeriod = 0.5;
-                initPhase = 1;
+                initPhase = 0;
             };
         };
     };
@@ -147,16 +161,6 @@ class CfgVehicles
         hiddenSelections[] = {"T1_Rag"};
         hiddenSelectionsTextures[] = {"DZ\gear\consumables\data\rag_co.paa"};
         hiddenSelectionsMaterials[] = {"DZ\gear\consumables\data\rags_bandages.rvmat"};
-
-        class AnimationSources
-        {
-            class flag_mast
-            {
-                source = "user";
-                animPeriod = 0.5;
-                initPhase = 1;
-            };
-        };
     };
 
     // ========================================================================
@@ -176,16 +180,6 @@ class CfgVehicles
         physLayer = "item_large";
         carveNavmesh = 1;
         isDeployable = 0;
-
-        class AnimationSources
-        {
-            class flag_mast
-            {
-                source = "user";
-                animPeriod = 0.5;
-                initPhase = 1;
-            };
-        };
 
         class DamageSystem
         {
@@ -214,7 +208,7 @@ class CfgVehicles
 
     // ========================================================================
     // LFPG_Flag_T1 — Tier 1
-    // Slots custom para upgrade a T2: WoodenLog + Rope
+    // Slots custom para upgrade a T2: 1 WoodenLog + 3 WoodenPlank + 10 Nail
     // ========================================================================
     class LFPG_Flag_T1: LFPG_FlagBase
     {
@@ -225,10 +219,21 @@ class CfgVehicles
         weight = 3000;
         itemSize[] = { 10, 10 };
 
+        class AnimationSources
+        {
+            class flag_mast
+            {
+                source = "user";
+                animPeriod = 0.5;
+                initPhase = 1;
+            };
+        };
+
         attachments[] =
         {
             "LFPG_FlagLog",
-            "LFPG_FlagRope"
+            "LFPG_FlagPlanks",
+            "LFPG_FlagNailsT2"
         };
         class GUIInventoryAttachmentsProps
         {
@@ -236,7 +241,7 @@ class CfgVehicles
             {
                 name = "Upgrade to T2";
                 description = "";
-                attachmentSlots[] = {"LFPG_FlagLog", "LFPG_FlagRope"};
+                attachmentSlots[] = {"LFPG_FlagLog", "LFPG_FlagPlanks", "LFPG_FlagNailsT2"};
                 icon = "set:dayz_inventory image:cat_common_cargo";
             };
         };
@@ -244,7 +249,7 @@ class CfgVehicles
 
     // ========================================================================
     // LFPG_Flag_T2 — Tier 2
-    // Slots custom para upgrade a T3: Firewood + Nails + Stones
+    // Slots custom para upgrade a T3: 3 WoodenLog + 1 Rope + 60 Nail + 10 Stone
     // Material_FPole_Flag: vanilla flag (any Flag_Base), required by the upgrade
     // to T3 and moved to the T3 by it; not drawn on the T2 model.
     // ========================================================================
@@ -259,7 +264,8 @@ class CfgVehicles
 
         attachments[] =
         {
-            "LFPG_FlagFirewood",
+            "LFPG_FlagLogsT3",
+            "LFPG_FlagRope",
             "LFPG_FlagNails",
             "LFPG_FlagStones",
             "Material_FPole_Flag"
@@ -270,7 +276,7 @@ class CfgVehicles
             {
                 name = "Upgrade to T3";
                 description = "";
-                attachmentSlots[] = {"LFPG_FlagFirewood", "LFPG_FlagNails", "LFPG_FlagStones", "Material_FPole_Flag"};
+                attachmentSlots[] = {"LFPG_FlagLogsT3", "LFPG_FlagRope", "LFPG_FlagNails", "LFPG_FlagStones", "Material_FPole_Flag"};
                 icon = "set:dayz_inventory image:cat_common_cargo";
             };
         };
@@ -291,6 +297,16 @@ class CfgVehicles
         model = "\SimpleGroup\data\T3\T3_Flagpole.p3d";
         weight = 15000;
         itemSize[] = { 10, 10 };
+
+        class AnimationSources
+        {
+            class flag_mast
+            {
+                source = "user";
+                animPeriod = 0.5;
+                initPhase = 1;
+            };
+        };
 
         attachments[] = { "Material_FPole_Flag" };
         class GUIInventoryAttachmentsProps
@@ -347,19 +363,19 @@ class CfgVehicles
     // ========================================================================
     class WoodenLog: Inventory_Base
     {
-        inventorySlot[] += {"LFPG_FlagLog"};
+        inventorySlot[] += {"LFPG_FlagLog", "LFPG_FlagLogsT3"};
     };
     class Rope: Inventory_Base
     {
         inventorySlot[] += {"LFPG_FlagRope"};
     };
-    class Firewood: Inventory_Base
+    class WoodenPlank: Inventory_Base
     {
-        inventorySlot[] += {"LFPG_FlagFirewood"};
+        inventorySlot[] += {"LFPG_FlagPlanks"};
     };
     class Nail: Inventory_Base
     {
-        inventorySlot[] += {"LFPG_FlagNails"};
+        inventorySlot[] += {"LFPG_FlagNails", "LFPG_FlagNailsT2"};
     };
     class Stone: Inventory_Base
     {

@@ -1,18 +1,33 @@
 # Banderas T2 y T3 · Modelos y texturas para la compilación
 
-Referencia de SimpleGroup del 14 de diciembre de 2026 con el código de [`d4af156`](https://github.com/willy92wins/SimpleGroup/commit/d4af156dceadc6feff2c4f69d590c648fc2b1e17). El [repositorio](../.gitignore#L1-L3) excluye `data/` y los paquetes compilados. La [ficha de T1](T1-MODELS.md) corresponde al mismo PBO.
+Referencia de SimpleGroup del 16 de diciembre de 2026. El [repositorio](../.gitignore#L1-L3) excluye `data/` y los paquetes compilados. La [ficha de T1](T1-MODELS.md) corresponde al mismo PBO.
 
 ## Archivos fuente
 
-Las rutas parten de la raíz del mod, junto a `config.cpp`. Los recuentos de triángulos corresponden al nivel visual 0 de los modelos compilados.
+Las rutas parten de la raíz del mod, junto a `config.cpp`. Los recuentos corresponden al nivel visual 0. Incluyen los troncos vanilla y excluyen los triángulos de anclaje, la bandera y la batería opcionales.
 
 | Clase | Ruta del P3D editable (MLOD) | Bytes | Triángulos |
 |---|---|---:|---:|
-| [`LFPG_Flag_T2`](../config.cpp#L251-L256) | `data/T2/T2_Flagpole.p3d` | 117.223 | 820 |
-| [`LFPG_Flag_T3`](../config.cpp#L286-L291) | `data/T3/T3_Flagpole.p3d` | 3.351.265 | 18.017 |
-| [`LFPG_Flag_T3_Electric`](../config.cpp#L315-L318) | `data/T3/T3_Electric_Flagpole.p3d` | 3.896.725 | 21.580 |
+| [`LFPG_Flag_T2`](../config.cpp#L256-L261) | `data/T2/T2_Flagpole.p3d` | 92.540 | 814 |
+| [`LFPG_Flag_T3`](../config.cpp#L292-L297) | `data/T3/T3_Flagpole.p3d` | 3.217.350 | 18.294 |
+| [`LFPG_Flag_T3_Electric`](../config.cpp#L331-L334) | `data/T3/T3_Electric_Flagpole.p3d` | 3.797.763 | 21.856 |
 
-El material `sg_bands.rvmat` se aplica a los aros de las tres banderas y a los flejes de las dos T3. Los cuatro archivos se encuentran en `data/Textures/additives/metal/` y se empaquetan sin cambios en el PBO.
+## Materiales de DayZ
+
+Las tres banderas usan referencias a los materiales instalados con el juego. Cada P3D indica el color y el RVMAT de cada pieza. El RVMAT aporta el relieve y los reflejos. El PBO no incluye copias de estas texturas de DayZ.
+
+| Pieza | Variante | Color y material |
+|---|---|---|
+| Chapas onduladas | T3 y T3 eléctrica | `DZ/gear/consumables/data/metalsheets_co.paa` y `metalsheets.rvmat` de `MetalPlate` |
+| Cabezas de clavo | Ambas T3 | `DZ/gear/consumables/data/pile_of_nails_co.paa` y `pile of nails.rvmat` de `Nails_Loose_10` |
+| Anillas de la cuerda | T2 y ambas T3 | `DZ/gear/tools/data/metal_pipe_co.paa` y `metal_pipe.rvmat` |
+| Pivote superior y su base | T3 y T3 eléctrica | `DZ/gear/tools/data/metal_pipe_co.paa` y `metal_pipe.rvmat` |
+
+Se verificaron los mapas y las etapas del material de los P3D compilados frente a `Single_Metal_Sheet.p3d`, `nails_loose_10.p3d` y `metal_pipe.p3d` del juego. En la T3 eléctrica, la caja y los cables conservan sus materiales.
+
+## Aros del tronco
+
+El aro de la T2 y los cuatro aros de cada T3 vuelven a usar `sg_bands.rvmat` con los mapas propios de `data/Textures/additives/metal/`. La separación entre el aro y la anilla añade una sección de material a cada modelo. El número de triángulos se mantiene.
 
 | Archivo | Uso | Bytes |
 |---|---|---:|
@@ -27,9 +42,9 @@ Ejecuta este bloque de PowerShell desde la raíz del mod con los siete archivos 
 
 ```powershell
 $sha256T2T3 = [ordered]@{
-    'data/T2/T2_Flagpole.p3d'                         = '32472d6c20320f38b5d3917d182ba9d0fa6c1ad97b5c4c409a879fa054e63243'
-    'data/T3/T3_Flagpole.p3d'                         = 'a9ddf079cf3bebd1aa4fb2a7070619e79e6ca993f4815178075c777b5db418c4'
-    'data/T3/T3_Electric_Flagpole.p3d'                = 'b86f9ba4006e8053165e4cf0128abd7ff135243bc22c4366c266be3c021f3fce'
+    'data/T2/T2_Flagpole.p3d'                         = '73a0366391923d9961bdb70c77269ef7af16cacba42789c696f79f846da219b4'
+    'data/T3/T3_Flagpole.p3d'                         = 'ed51bfe78f10f02dce1d4ccc060de024c8ef47f0ab397d5951816517af0322b4'
+    'data/T3/T3_Electric_Flagpole.p3d'                = '46d9e3a3b8b6592477c3091d404984dad980f1841b4edce6692331128be9a4ee'
     'data/Textures/additives/metal/sg_bands_co.paa'   = 'fb1d6d38098137a60321349333165566d2cf62503f4e108d35ec0d9ce4991aec'
     'data/Textures/additives/metal/sg_bands_nohq.paa' = '96623fb87efbefecf8f082d65042e1fcb2577dd95903b23f784d45c8b35aa8a8'
     'data/Textures/additives/metal/sg_bands_smdi.paa' = '6f270a94a3218b65b5ccc3ab8bee2d72e2ba57633b0d25bf0a9b12cb9361fc9a'
@@ -50,14 +65,22 @@ Las huellas de los P3D binarizados (ODOL) y del PBO identifican esta compilació
 
 | P3D en el PBO | SHA-256 del ODOL |
 |---|---|
-| `data/T2/T2_Flagpole.p3d` | `9947220c9f10c1e40fd5a3461675a5efcb76125b6c088e01d73ab14cb5f46ca4` |
-| `data/T3/T3_Flagpole.p3d` | `17e7b8e85e0714bce3f31770b9a2aa8a2fe3b3bb737a960c958b38f11dcbfe5f` |
-| `data/T3/T3_Electric_Flagpole.p3d` | `812a6769c3dbdb34254c84e80eedf2ec6f2f08dc2f4279bc809a23cd56936118` |
+| `data/T2/T2_Flagpole.p3d` | `5ac3d6e7c3e393f984c5f22cdac1498f06997672e7f6b9a4092cc5643a99eb12` |
+| `data/T3/T3_Flagpole.p3d` | `5e25191e820ccb7dd2c6976f5df8de3e4a44ee1fc066d92c66d5c8a984615495` |
+| `data/T3/T3_Electric_Flagpole.p3d` | `b4bd027fb069180aa665925a0cd33d3857d336c0215215232cbfc8b448ba6e73` |
 
-El SHA-256 de `SimpleGroup.pbo` es `415661676810744c7412d68ade61d359a850b2f3af2d65022f89991d9dddf9ab`.
+El SHA-256 de `SimpleGroup.pbo` es `2d7cfa12411615f664eed1f429a02e7caf9c01b658deebf1b90deccf6d7148a5`.
 
 ## Geometría y materiales
 
-En cada T3, las 17 piedras de la fila inferior apoyan sobre el mismo plano que los tablones. Antes lo hacían 5 y el hueco máximo era de 56,8 mm. El ajuste conserva la posición de los tablones y el número de triángulos.
+La T2 usa un tronco y cada T3 usa tres tramos del modelo `DZ/gear/camping/proxies/territory_flag_base.p3d`, a escala original. Las uniones de la T3 quedan bajo dos de los aros. El solape mínimo es de 8,09 mm en el nivel de mayor detalle.
 
-Los aros de la T2 y de ambas T3 llevan acero envejecido. En las T3 también se sustituyó la textura de chapa ondulada de los flejes. Se comprobaron la geometría y el material en los ODOL del PBO y se compararon los renders en Blender. Esta revisión no incluyó una prueba en DayZ.
+Los tres tablones se estrechan solo en su extremo superior, por encima de las chapas. Los cantos exteriores se desplazan hacia el tronco entre 22 y 32 mm. Los doce vértices que apoyan en el suelo se mantienen. Se midieron 625 puntos por corte en cada uno de los cinco niveles de detalle del tronco. La cobertura mínima fue de 2,7 mm.
+
+Se mantienen las piedras. La T2 comparte el montículo de 100 triángulos de la T1, con la escala ajustada al tronco y el material de tierra cultivada de DayZ. La tierra cubre todo el perímetro inferior del tronco con un mínimo de 28,08 mm. La eléctrica conserva el anclaje y los cables de la batería.
+
+En ambas T3, la tela desciende 2,103 m. El borde sujeto a la cuerda termina 16,2 mm por encima del aro inferior. Se comprobó su contacto con la cuerda en 401 alturas. La longitud del eje se define en los dos puntos `flag_mast_axis` del nivel de memoria. El estado lógico de izado sigue recorriendo el intervalo completo.
+
+Las chapas mantienen 2 mm de separación entre las caras interior y exterior. Los tres tramos delanteros de la tira superior comparten los bordes de unión y las coordenadas de textura. Las 32 cabezas de clavo de cada T3 usan las cuatro zonas de cabeza del mapa vanilla y el canto usa su propia franja.
+
+Se comprobaron los ODOL en el PBO y se revisaron las vistas en Blender. Esta revisión queda pendiente de prueba en DayZ.
