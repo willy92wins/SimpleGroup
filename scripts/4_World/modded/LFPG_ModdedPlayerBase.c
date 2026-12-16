@@ -89,6 +89,13 @@ void LFPG_DelayedPlayerSync(PlayerBase player, int generation)
     if (!mgr)
         return;
 
+    // A configured 500 ms sync can precede the one-second storage audit.
+    // Retry through the same identity, generation and disconnect checks.
+    if (!mgr.IsBootAuditDone())
+    {
+        GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).CallLater(LFPG_DelayedPlayerSync, 1000, false, player, generation);
+        return;
+    }
     mgr.OnPlayerJoined(playerUID, player);
 }
 #endif

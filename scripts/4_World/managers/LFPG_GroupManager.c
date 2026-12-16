@@ -131,9 +131,8 @@ class LFPG_GroupManager
     protected ref array<Object> m_RecalObjectBuffer;
     protected ref array<CargoBase> m_RecalCargoBuffer;
 
-    // Flags restored by the engine after MissionServer.OnInit. LoadGroups runs
-    // inside Init, before any flag exists, so a missing group at AfterStoreLoad
-    // is not proof the flag is an orphan. The first validation tick resolves them.
+    // A flag can arrive before storage is ready. Keep its saved owner until
+    // the one-shot audit has loaded this world's groups and resolved the flags.
     protected ref array<LFPG_FlagBase> m_PendingFlags;
 
     // AUDIT #10 L1-F05: banderas que calcularon estado con m_Config == null (las
@@ -268,14 +267,6 @@ class LFPG_GroupManager
     // ========================================================================
     void Init()
     {
-        // Validate the winner before touching recovery files. Future formats
-        // and an invalid existing final always require administrator recovery.
-        if (!PrepareGroupsFiles())
-        {
-            m_GroupsLoadFailed = true;
-            LFPG_Log.Error("Init: groups recovery refused. READ ONLY; candidates retained.");
-        }
-
         // Cargar config
         m_Config = LFPG_TerritoryConfig.Load();
         LFPG_Log.Info(m_Config.DescribeVehicleProtection());
@@ -291,7 +282,7 @@ class LFPG_GroupManager
         }
 
         // Rehacer con la config real lo calculado antes de cargarla (acciones
-        // por tier y SetFullyRaised de T3); despues cargar los grupos.
+        // por tier y SetFullyRaised de T3).
         int cfgPendCount = m_ConfigPendingFlags.Count();
         int cpi;
         for (cpi = 0; cpi < cfgPendCount; cpi = cpi + 1)
@@ -305,16 +296,10 @@ class LFPG_GroupManager
         cfgPendMsg = cfgPendMsg + cfgPendCount.ToString();
         LFPG_Log.Info(cfgPendMsg);
 
-        // Keep the boot gate; pending flags cover either restoration order.
-        LoadGroups();
-
-        // Resolve flags already restored, without abandoning any pending ID.
-        ResolvePendingFlags();
-
-        // With the option off, vehicles.json is neither read nor written.
+        // The CE selects storage_N after OnInit, even on a restart. Read
+        // groups and vehicle queues in RunBootAudit once the world is restored.
         if (m_Config.m_OverrideVehicleLifetime)
         {
-            m_VehicleProtection.Load();
             m_VehicleLifetimeTimer = new Timer(CALL_CATEGORY_GAMEPLAY);
             m_VehicleLifetimeTimer.Run(1.0, this, "OnVehicleLifetimeTick", null, true);
         }
@@ -387,9 +372,7 @@ class LFPG_GroupManager
             LFPG_Log.Info("Admin queue: disabled");
         }
 
-        string msg = "GroupManager initialized. Groups: ";
-        msg = msg + m_Groups.Count().ToString();
-        LFPG_Log.Info(msg);
+        LFPG_Log.Info("GroupManager initialized. Waiting for the active save and restored flags.");
     }
 
     LFPG_TerritoryConfig GetConfig()
@@ -429,11 +412,11 @@ class LFPG_GroupManager
             return;
 
         // A restored owner ID proves this is not a fresh world. Never clear it
-        // just because the profile directory was moved or lost.
+        // just because the storage directory was moved or lost.
         if (m_GroupsSourceMissing && flag.GetGroupID() != "")
         {
             if (!m_GroupsLoadFailed)
-                LFPG_Log.Error("Groups profile missing but owned flags exist. Groups are READ ONLY; restore the profile and restart.");
+                LFPG_Log.Error("Groups missing in the active SimpleGroup save but owned flags exist. READ ONLY. Restore this save and restart.");
             m_GroupsLoadFailed = true;
             m_DissolveDisabled = true;
         }
@@ -618,6 +601,7 @@ class LFPG_GroupManager
         if (m_IsShuttingDown)
             return;
 
+        LoadWorldStorage();
         ResolvePendingFlags();
         AuditOrphansAtBoot();
         ResolvePendingFlags();
@@ -3957,6 +3941,139 @@ class LFPG_GroupManager
         return LFPG_GroupsStorage.ReadVersion(path) > LFPG_GroupsStorage.FILE_VERSION;
     }
 
+    protected bool HasStoredGroups()
+    {
+        string path = LFPG_TerritoryConfig.GetGroupsPath();
+        return FileExist(path) || FileExist(path + ".tmp") || FileExist(path + ".bak") || FileExist(path + ".bak2");
+    }
+
+    protected void LoadWorldStorage()
+    {
+        string dir = LFPG_TerritoryConfig.GetStorageDir();
+        if (!FileExist(dir))
+            MakeDirectory(dir);
+
+        // A failed/interrupted copy cannot be mistaken for an empty save or a
+        // complete backup set. Never try to write back to the profile instead.
+        if (!FileExist(dir) || FileExist(dir + "/migration.pending"))
+        {
+            m_GroupsLoadFailed = true;
+            LFPG_Log.Error("Storage unavailable or migration incomplete in " + dir + ". READ ONLY. Check this save before restarting.");
+            return;
+        }
+        if (!HasStoredGroups() && !ImportMatchingProfile(dir))
+        {
+            m_GroupsLoadFailed = true;
+            LFPG_Log.Error("Legacy migration refused or incomplete. READ ONLY. Check groups and flags for this save. Original profile retained.");
+            return;
+        }
+        if (!PrepareGroupsFiles())
+        {
+            m_GroupsLoadFailed = true;
+            LFPG_Log.Error("Init: groups recovery refused. READ ONLY; candidates retained.");
+            return;
+        }
+        LFPG_Log.Info("World data: " + dir);
+        LoadGroups();
+        if (!m_GroupsLoadFailed && m_Config.m_OverrideVehicleLifetime)
+            m_VehicleProtection.Load();
+    }
+
+    // The old profile has no save identity. Match each group within one metre.
+    // Require a bijection with restored flags, including their saved position.
+    // An empty world, a partial match or a duplicate owner is never evidence.
+    protected bool MatchesRestoredFlags(string path)
+    {
+        LFPG_GroupsFileData data;
+        string error;
+        if (!LFPG_GroupsStorage.LoadFile(path, data, error) || !ValidateGroupsData(data))
+            return false;
+        int n = data.m_Groups.Count();
+        if (n == 0 || n != m_PendingFlags.Count())
+            return false;
+        map<string, LFPG_FlagBase> restored = new map<string, LFPG_FlagBase>;
+        int i;
+        for (i = 0; i < n; i = i + 1)
+        {
+            LFPG_FlagBase flag = m_PendingFlags[i];
+            if (!flag || flag.GetGroupID() == "" || restored.Contains(flag.GetGroupID()))
+                return false;
+            restored.Set(flag.GetGroupID(), flag);
+        }
+        for (i = 0; i < n; i = i + 1)
+        {
+            LFPG_GroupData group = data.m_Groups[i];
+            LFPG_FlagBase matchedFlag = restored.Get(group.m_GroupID);
+            vector anchor = group.m_FlagPosition;
+            if (!matchedFlag || (anchor[0] == 0.0 && anchor[2] == 0.0))
+                return false;
+            if (!(vector.DistanceSq(anchor, matchedFlag.GetPosition()) <= 1.0))
+                return false;
+        }
+        return true;
+    }
+
+    protected bool WriteMigrationMarker(string path)
+    {
+        if (FileExist(path))
+            return false;
+        FileHandle handle = OpenFile(path, FileMode.WRITE);
+        if (!handle)
+            return false;
+        FPrint(handle, "SimpleGroup");
+        CloseFile(handle);
+        string text;
+        return LFPG_GroupsStorage.ReadText(path, text) && text == "SimpleGroup";
+    }
+
+    protected bool ImportMatchingProfile(string dir)
+    {
+        if (m_PendingFlags.Count() == 0)
+            return true;
+
+        string oldDir = LFPG_TerritoryConfig.GetConfigDir();
+        string done = oldDir + "/storage-migrated";
+        if (FileExist(done) || FileExist(dir + "/groups.json.corrupt") || FileExist(dir + "/vehicles.json.corrupt"))
+            return false;
+
+        // Only import an unambiguous primary. Backups and an interrupted
+        // save may be older than the last membership change.
+        string primary = oldDir + "/groups.json";
+        if (!MatchesRestoredFlags(primary))
+            return false;
+        if (IsFutureGroupsFile(primary + ".tmp") || IsFutureGroupsFile(primary + ".bak") || IsFutureGroupsFile(primary + ".bak2"))
+            return false;
+
+        array<string> files = {"groups.json", "groups.json.tmp", "groups.json.bak", "groups.json.bak2", "groups.json.bakslot", "vehicles.json", "vehicles.json.tmp", "vehicles.json.bak"};
+        int i;
+        for (i = 0; i < files.Count(); i = i + 1)
+        {
+            if (FileExist(dir + "/" + files[i]))
+                return false;
+        }
+        string pending = dir + "/migration.pending";
+        if (!WriteMigrationMarker(pending))
+            return false;
+
+        // Copy only, with read-back. The profile marker survives rotation of
+        // storage_N. A failed operation leaves the guard in the affected save.
+        for (i = 0; i < files.Count(); i = i + 1)
+        {
+            string fromPath = oldDir + "/" + files[i];
+            string toPath = dir + "/" + files[i];
+            if (!FileExist(fromPath))
+                continue;
+            if (FileExist(toPath) || !CopyFile(fromPath, toPath) || !LFPG_GroupsStorage.FilesEqual(fromPath, toPath))
+                return false;
+        }
+        if (!MatchesRestoredFlags(LFPG_TerritoryConfig.GetGroupsPath()) || !WriteMigrationMarker(done))
+            return false;
+        if (!DeleteFile(pending))
+            return false;
+        LFPG_Log.Info("Imported matching groups and vehicle files into " + dir + ". Original profile retained.");
+        return true;
+    }
+
     protected bool PrepareGroupsFiles()
     {
         string finalPath = LFPG_TerritoryConfig.GetGroupsPath();
@@ -4509,15 +4626,8 @@ class LFPG_GroupManager
 
         string filePath = LFPG_TerritoryConfig.GetGroupsPath();
         array<string> backups = BackupPathsNewestFirst();
-        string dirPath = LFPG_TerritoryConfig.GetConfigDir();
 
         m_GroupsSourceMissing = !FileExist(filePath) && backups.Count() == 0 && !FileExist(LFPG_TerritoryConfig.GetGroupsTmpPath());
-
-        // Crear directorio si no existe
-        if (!FileExist(dirPath))
-        {
-            MakeDirectory(dirPath);
-        }
 
         LFPG_GroupsFileData fileData = new LFPG_GroupsFileData();
         string loadError = "";
@@ -4578,7 +4688,7 @@ class LFPG_GroupManager
             }
             else
             {
-                LFPG_Log.Info("LoadGroups: no profile data. Waiting for restored flags before accepting a fresh world.");
+                LFPG_Log.Info("LoadGroups: no groups in the active SimpleGroup save. Checking restored flags before accepting a fresh world.");
                 // Cover flags restored during super.OnInit, before this load.
                 int missingIndex;
                 for (missingIndex = 0; missingIndex < m_PendingFlags.Count(); missingIndex = missingIndex + 1)
@@ -4588,7 +4698,7 @@ class LFPG_GroupManager
                     {
                         m_GroupsLoadFailed = true;
                         m_DissolveDisabled = true;
-                        LFPG_Log.Error("Owned flags restored without group profile. READ ONLY; restore profile and restart.");
+                        LFPG_Log.Error("Owned flags restored without groups in the active SimpleGroup save. READ ONLY. Restore this save and restart.");
                         break;
                     }
                 }

@@ -69,7 +69,7 @@ Las huellas de los P3D binarizados (ODOL) y del PBO identifican esta compilació
 | `data/T3/T3_Flagpole.p3d` | `5e25191e820ccb7dd2c6976f5df8de3e4a44ee1fc066d92c66d5c8a984615495` |
 | `data/T3/T3_Electric_Flagpole.p3d` | `b4bd027fb069180aa665925a0cd33d3857d336c0215215232cbfc8b448ba6e73` |
 
-El SHA-256 de `SimpleGroup.pbo` es `2d7cfa12411615f664eed1f429a02e7caf9c01b658deebf1b90deccf6d7148a5`.
+El SHA-256 de `SimpleGroup.pbo` es `b17759b1d034c59b432f8d7eb2228b88c40bf80f2d9d479dca4216f113f3e90a`.
 
 ## Geometría y materiales
 

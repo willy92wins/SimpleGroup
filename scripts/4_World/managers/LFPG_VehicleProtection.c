@@ -11,7 +11,7 @@
 // A key is the persistent id "b1:b2:b3:b4", read from the live vehicle when a
 // scan finds it. Keys are never resolved while saving.
 //
-// The queues are saved to $profile:SimpleGroup/vehicles.json. The save is
+// The queues live next to groups.json in the active save. The save is
 // recoverable, not atomic: tmp -> verify -> backup -> copy -> verify.
 // ============================================================================
 
@@ -121,17 +121,17 @@ class LFPG_VehicleProtection
 
     static string GetFilePath()
     {
-        return "$profile:SimpleGroup/vehicles.json";
+        return LFPG_TerritoryConfig.GetStorageDir() + "/vehicles.json";
     }
 
     static string GetTmpPath()
     {
-        return "$profile:SimpleGroup/vehicles.json.tmp";
+        return GetFilePath() + ".tmp";
     }
 
     static string GetBackupPath()
     {
-        return "$profile:SimpleGroup/vehicles.json.bak";
+        return GetFilePath() + ".bak";
     }
 
     // SPEC-F2: the group's queued vehicles by model, read from the vehicles the

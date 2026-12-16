@@ -39,7 +39,7 @@ Las huellas de los P3D binarizados (ODOL) y del PBO identifican esta compilació
 | `T1_Flagpole_Placing.p3d` | `52212bebf1a378dc8c876eb9c0113bca1ad6e754813ee978cb49fccc5cce29ad` |
 | `T1_Flagpole.p3d` | `0a56ff96770f685ae229cccac338ba9b4c08056221d8ebe0f51486879534dcc3` |
 
-El SHA-256 de `SimpleGroup.pbo` es `2d7cfa12411615f664eed1f429a02e7caf9c01b658deebf1b90deccf6d7148a5`.
+El SHA-256 de `SimpleGroup.pbo` es `b17759b1d034c59b432f8d7eb2228b88c40bf80f2d9d479dca4216f113f3e90a`.
 
 ## Colocación y geometría
 

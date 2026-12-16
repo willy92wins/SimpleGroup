@@ -52,8 +52,8 @@ Además, para la prueba:
 
 1. Build del commit a probar: anotar el sha del commit y el sha256 del PBO.
 2. Mismo hardware y mismo conjunto de mods que en producción.
-3. Copia de `$profile:SimpleGroup/` entera (`groups.json`, `.bak`, `config.json`, `vehicles.json`). La
-   prueba no debe tocar el `groups.json` de producción: perfil aparte o copia restaurable.
+3. Copia completa del `storage_N` de la misión, incluida la subcarpeta `SimpleGroup/` con grupos y vehículos.
+   Usa una misión de prueba y un perfil aparte con su propia configuración. Consulta [cómo restaurar el guardado](GROUPS-RESTORE.md).
 4. Arranque en vacío con la config de §2. Comprobar en el script log las líneas `Perf log: enabled` y
    `perf calibration`, y que no hay ningún `[SimpleGroup:ERR]`.
 5. Reloj común: anotar la hora UTC de cada fase para cruzarla con el log y con lo que digan los jugadores.

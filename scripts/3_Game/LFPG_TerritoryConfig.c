@@ -667,27 +667,35 @@ class LFPG_TerritoryConfig
         return "$profile:SimpleGroup/config.json";
     }
 
+    // Same mission and instance ID as the server's Central Economy.
+    // Settings, event history and the admin channel stay under $profile:.
+    static string GetStorageDir()
+    {
+        int instanceId = GetGame().ServerConfigGetInt("instanceId");
+        return "$mission:storage_" + instanceId.ToString() + "/SimpleGroup";
+    }
+
     static string GetGroupsPath()
     {
-        return "$profile:SimpleGroup/groups.json";
+        return GetStorageDir() + "/groups.json";
     }
 
     static string GetGroupsBackupPath()
     {
-        return "$profile:SimpleGroup/groups.json.bak";
+        return GetGroupsPath() + ".bak";
     }
 
     // F1 (#20): second backup slot. Saves alternate between .bak and .bak2 so
     // one save never rewrites both the final and the only cold copy.
     static string GetGroupsBackup2Path()
     {
-        return "$profile:SimpleGroup/groups.json.bak2";
+        return GetGroupsPath() + ".bak2";
     }
 
     // Holds "1" or "2": the backup slot written last (newest backup).
     static string GetGroupsBackupSlotPath()
     {
-        return "$profile:SimpleGroup/groups.json.bakslot";
+        return GetGroupsPath() + ".bakslot";
     }
 
     static string GetAdminDir()
@@ -727,7 +735,7 @@ class LFPG_TerritoryConfig
 
     static string GetGroupsTmpPath()
     {
-        return "$profile:SimpleGroup/groups.json.tmp";
+        return GetGroupsPath() + ".tmp";
     }
 
     // Carga config desde JSON. Si no existe, crea con defaults y guarda.
