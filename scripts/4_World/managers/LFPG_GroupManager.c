@@ -171,9 +171,12 @@ class LFPG_GroupManager
     // A save in a session that started with no groups source wrote groups files.
     // A late owned flag proves that save was not fresh: those files must not stay.
     protected bool m_GroupsWrittenWhileMissing;
-    // Set from MissionServer.OnMissionStart, once the engine has loaded the world.
-    // A missing-source save is not accepted as a fresh, writable world before this.
-    protected bool m_MissionStarted;
+    // Read-only because owned flags exist without a groups source. A legacy
+    // migration can still complete when a late flag finishes the set.
+    protected bool m_OwnedFlagSourceMissing;
+    // The boot safety net armed by AuditOrphansAtBoot. A flag restored after
+    // the audit can clear it when the loss is no longer massive.
+    protected bool m_OrphanNetArmed;
     // Retired C2S routes are ignored. Logged once so a modified client cannot flood the RPT.
     protected bool m_LoggedRetiredRpc;
 
@@ -228,7 +231,8 @@ class LFPG_GroupManager
         m_BootAuditDone = false;
         m_GroupsLoadFailed = false;
         m_GroupsWrittenWhileMissing = false;
-        m_MissionStarted = false;
+        m_OwnedFlagSourceMissing = false;
+        m_OrphanNetArmed = false;
         m_LoggedRetiredRpc = false;
         m_NeedsCounterRecalibration = true;
         m_RecalibrationTickCounter = 0;
@@ -419,31 +423,55 @@ class LFPG_GroupManager
         if (!flag)
             return;
 
-        // A restored owner ID proves this is not a fresh world. Never clear it
-        // just because the storage directory was moved or lost.
-        if (m_GroupsSourceMissing && flag.GetGroupID() != "")
-        {
-            if (!m_GroupsLoadFailed)
-                LFPG_Log.Error("Groups missing in the active SimpleGroup save but owned flags exist. READ ONLY. Restore this save and restart.");
-            m_GroupsLoadFailed = true;
-            m_DissolveDisabled = true;
-            // The audit already accepted this save as a fresh world: undo the
-            // state opened in between so the outcome does not depend on whether
-            // the flag arrived before or after the audit.
-            if (m_BootAuditDone)
-                RevokeFreshWorldForLateFlag();
-        }
-
+        bool ownedFlag = flag.GetGroupID() != "";
         int count = m_PendingFlags.Count();
         int i;
+        bool inPending = false;
         for (i = 0; i < count; i = i + 1)
         {
             if (m_PendingFlags[i] == flag)
             {
-                if (m_GroupsLoadFailed || m_DissolveDisabled)
-                    flag.ApplyFailedLoadLifetime();
-                return;
+                inPending = true;
+                break;
             }
+        }
+
+        // A restored owner ID proves this is not a fresh world. Never clear it
+        // just because the storage directory was moved or lost.
+        if (m_GroupsSourceMissing && ownedFlag)
+        {
+            if (!inPending)
+            {
+                m_PendingFlags.Insert(flag);
+                string ownedPendMsg = "Flag pending, group not loaded yet: ";
+                ownedPendMsg = ownedPendMsg + flag.GetGroupID();
+                LFPG_Log.Info(ownedPendMsg);
+            }
+            // The audit already accepted this save as a fresh world: undo the
+            // state opened in between before checking the legacy profile.
+            if (m_BootAuditDone)
+                RevokeFreshWorldForLateFlag();
+            // A late owned flag can complete the restored set the boot audit did
+            // not see, so give the legacy profile one more chance to match.
+            if ((!m_GroupsLoadFailed || m_OwnedFlagSourceMissing) && TryLateImport(flag))
+                return;
+
+            if (!m_GroupsLoadFailed)
+                LFPG_Log.Error("Groups missing in the active SimpleGroup save but owned flags exist. READ ONLY. Restore this save and restart.");
+            m_GroupsLoadFailed = true;
+            m_DissolveDisabled = true;
+            m_OwnedFlagSourceMissing = true;
+            flag.ApplyFailedLoadLifetime();
+            float pendProgress = flag.ComputeCurrentRaiseProgress();
+            UpdateFlagPositionCache(flag.GetGroupID(), flag.GetPosition(), pendProgress, flag.GetTier(), true);
+            return;
+        }
+
+        if (inPending)
+        {
+            if (m_GroupsLoadFailed || m_DissolveDisabled)
+                flag.ApplyFailedLoadLifetime();
+            return;
         }
 
         // The boot audit already ran its pending pass. In a normal session a
@@ -467,9 +495,42 @@ class LFPG_GroupManager
         if (m_GroupsLoadFailed || m_DissolveDisabled)
         {
             flag.ApplyFailedLoadLifetime();
-            float pendProgress = flag.ComputeCurrentRaiseProgress();
-            UpdateFlagPositionCache(flag.GetGroupID(), flag.GetPosition(), pendProgress, flag.GetTier(), true);
+            float pendProgress2 = flag.ComputeCurrentRaiseProgress();
+            UpdateFlagPositionCache(flag.GetGroupID(), flag.GetPosition(), pendProgress2, flag.GetTier(), true);
         }
+    }
+
+    // The boot audit can run before the CE restores every flag. A late owned
+    // flag may complete the set the legacy profile matches, so try the import
+    // again and load the result. True when the flag ended up registered.
+    protected bool TryLateImport(LFPG_FlagBase flag)
+    {
+        if (!m_GroupsSourceMissing || !flag)
+            return false;
+        string dir = LFPG_TerritoryConfig.GetStorageDir();
+        if (!FileExist(dir) || FileExist(dir + "/migration.pending"))
+            return false;
+        if (HasStoredGroups())
+            return false;
+        if (!ImportMatchingProfile(dir))
+            return false;
+
+        bool wasOwnedOnly = m_OwnedFlagSourceMissing;
+        LFPG_Log.Info("Legacy import completed after a late restored flag.");
+        if (wasOwnedOnly)
+        {
+            m_OwnedFlagSourceMissing = false;
+            m_GroupsLoadFailed = false;
+            if (!m_OrphanNetArmed)
+                m_DissolveDisabled = false;
+        }
+        LoadGroups();
+        if (m_GroupsLoadFailed)
+            return false;
+        if (m_Config && m_Config.m_OverrideVehicleLifetime && !m_VehicleProtection.IsLoaded())
+            m_VehicleProtection.Load();
+        ResolvePendingFlags();
+        return IsOwnedRegisteredFlag(flag) || m_GroupFlags.Contains(flag.GetGroupID());
     }
 
     // True when every groups file that could have been written this session is gone.
@@ -651,6 +712,7 @@ class LFPG_GroupManager
         if (massiveLoss)
         {
             m_DissolveDisabled = true;
+            m_OrphanNetArmed = true;
             string netMsg = "BOOT SAFETY NET: ";
             netMsg = netMsg + orphans.ToString();
             netMsg = netMsg + " of ";
@@ -658,6 +720,35 @@ class LFPG_GroupManager
             netMsg = netMsg + " groups have no flag. Automatic dissolve DISABLED this session.";
             LFPG_Log.Error(netMsg);
         }
+    }
+
+    // A flag restored after the boot audit can clear the safety net when the
+    // groups that still have no flag are no longer a massive loss.
+    protected void RecheckBootOrphanNet()
+    {
+        if (!m_OrphanNetArmed)
+            return;
+        int total = m_Groups.Count();
+        if (total == 0)
+            return;
+        int orphans = 0;
+        int i;
+        for (i = 0; i < total; i = i + 1)
+        {
+            string checkID = m_Groups.GetKey(i);
+            LFPG_FlagBase chkFlag;
+            if (!m_GroupFlags.Find(checkID, chkFlag))
+                orphans = orphans + 1;
+        }
+        bool massiveLoss = orphans >= 2 && orphans * 10 >= total * 3;
+        if (orphans > 0 && orphans == total)
+            massiveLoss = true;
+        if (massiveLoss)
+            return;
+        m_OrphanNetArmed = false;
+        if (!m_GroupsLoadFailed && !m_OwnedFlagSourceMissing)
+            m_DissolveDisabled = false;
+        LFPG_Log.Info("BOOT SAFETY NET: cleared after the missing flags registered.");
     }
 
     bool IsShuttingDown()
@@ -673,30 +764,12 @@ class LFPG_GroupManager
 
     bool CanMutateGroups()
     {
-        return m_BootAuditDone && !m_GroupsLoadFailed && !m_IsShuttingDown && !IsFreshWorldLocked();
-    }
-
-    // A missing-source save is only a fresh world once the engine started the
-    // mission. Until then, no player can act and nothing may be written.
-    bool IsFreshWorldLocked()
-    {
-        return m_GroupsSourceMissing && !m_MissionStarted;
+        return m_BootAuditDone && !m_GroupsLoadFailed && !m_IsShuttingDown;
     }
 
     bool IsGroupsSourceMissing()
     {
         return m_GroupsSourceMissing;
-    }
-
-    // Called from modded MissionServer.OnMissionStart after super.OnMissionStart.
-    // The world is loaded by now: run the pending audit if it has not run and
-    // let a missing-source save be treated as fresh only from this point on.
-    void NotifyMissionStarted()
-    {
-        m_MissionStarted = true;
-        RunBootAudit();
-        if (m_BootAuditDone)
-            UpdateVehicleProtection();
     }
 
     void SendGroupsUnavailable(PlayerBase player)
@@ -1148,8 +1221,6 @@ class LFPG_GroupManager
         }
         if (!m_BootAuditDone)
             return;
-        if (IsFreshWorldLocked())
-            return;
 
         // Misses need a world that can be trusted, and are never counted in a
         // flag's first scan (its vehicles may not be bound yet).
@@ -1221,7 +1292,10 @@ class LFPG_GroupManager
         if (worldTrusted && !m_GroupsSourceMissing)
             m_VehicleProtection.PruneMissingGroups(this);
         m_VehicleProtection.ApplyProtection(this, m_Config);
-        if (worldTrusted)
+        // Without a groups source and without any group, a dirty state only
+        // comes from recovering a tmp/bak: do not overwrite the other copy yet.
+        bool sourceSettled = !m_GroupsSourceMissing || m_Groups.Count() > 0;
+        if (worldTrusted && sourceSettled)
             m_VehicleProtection.SaveIfDirty();
     }
 
@@ -1629,6 +1703,7 @@ class LFPG_GroupManager
             }
         }
 
+        RecheckBootOrphanNet();
         return true;
     }
 
@@ -4629,7 +4704,7 @@ class LFPG_GroupManager
         if (m_GroupsLoadFailed)
             return false;
         m_IsDirty = true;
-        if (!m_BootAuditDone || IsFreshWorldLocked())
+        if (!m_BootAuditDone)
             return false;
         // The first file this save may write is already untrusted if a late
         // owned flag proves the save was not fresh, even if promotion fails.
@@ -4890,6 +4965,7 @@ class LFPG_GroupManager
                     {
                         m_GroupsLoadFailed = true;
                         m_DissolveDisabled = true;
+                        m_OwnedFlagSourceMissing = true;
                         LFPG_Log.Error("Owned flags restored without groups in the active SimpleGroup save. READ ONLY. Restore this save and restart.");
                         break;
                     }

@@ -23,19 +23,6 @@ modded class MissionServer
         LFPG_Log.Info("MissionServer initialized.");
     }
 
-    override void OnMissionStart()
-    {
-        super.OnMissionStart();
-
-        // The world is loaded from here on; let a missing-source save be
-        // accepted as a fresh world and run the boot audit if still pending.
-        LFPG_GroupManager mgr = LFPG_GroupManager.Get();
-        if (mgr)
-        {
-            mgr.NotifyMissionStarted();
-        }
-    }
-
     override void OnMissionFinish()
     {
         // Guardar estado final antes de apagar
