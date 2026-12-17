@@ -168,6 +168,9 @@ class LFPG_GroupManager
     // replace those files. A fresh install (neither file present) leaves this false.
     protected bool m_GroupsLoadFailed;
     protected bool m_GroupsSourceMissing;
+    // A save in a session that started with no groups source wrote groups files.
+    // A late owned flag proves that save was not fresh: those files must not stay.
+    protected bool m_GroupsWrittenWhileMissing;
     // Retired C2S routes are ignored. Logged once so a modified client cannot flood the RPT.
     protected bool m_LoggedRetiredRpc;
 
@@ -221,6 +224,7 @@ class LFPG_GroupManager
         m_SaveScheduled = false;
         m_BootAuditDone = false;
         m_GroupsLoadFailed = false;
+        m_GroupsWrittenWhileMissing = false;
         m_LoggedRetiredRpc = false;
         m_NeedsCounterRecalibration = true;
         m_RecalibrationTickCounter = 0;
@@ -419,6 +423,11 @@ class LFPG_GroupManager
                 LFPG_Log.Error("Groups missing in the active SimpleGroup save but owned flags exist. READ ONLY. Restore this save and restart.");
             m_GroupsLoadFailed = true;
             m_DissolveDisabled = true;
+            // The audit already accepted this save as a fresh world: undo the
+            // state opened in between so the outcome does not depend on whether
+            // the flag arrived before or after the audit.
+            if (m_BootAuditDone)
+                RevokeFreshWorldForLateFlag();
         }
 
         int count = m_PendingFlags.Count();
@@ -431,6 +440,17 @@ class LFPG_GroupManager
                     flag.ApplyFailedLoadLifetime();
                 return;
             }
+        }
+
+        // The boot audit already ran its pending pass. In a normal session a
+        // late flag without its group is abandoned now, as that pass would have.
+        // A failed load keeps it pending below so its lifetime is preserved.
+        if (m_BootAuditDone && !m_GroupsLoadFailed && !m_DissolveDisabled)
+        {
+            flag.SetGroupID("");
+            flag.ResetRaiseProgress();
+            RegisterAbandonedFlag(flag);
+            return;
         }
 
         m_PendingFlags.Insert(flag);
@@ -446,6 +466,60 @@ class LFPG_GroupManager
             float pendProgress = flag.ComputeCurrentRaiseProgress();
             UpdateFlagPositionCache(flag.GetGroupID(), flag.GetPosition(), pendProgress, flag.GetTier(), true);
         }
+    }
+
+    // Called when a late owned flag proves the missing-source save was not fresh.
+    // Removes the groups files and the groups this session created while the
+    // audit wrongly trusted the world, so the save stays READ ONLY next boot.
+    protected void RevokeFreshWorldForLateFlag()
+    {
+        if (m_GroupsWrittenWhileMissing)
+        {
+            string finalPath = LFPG_TerritoryConfig.GetGroupsPath();
+            string tmpPath = LFPG_TerritoryConfig.GetGroupsTmpPath();
+            string bakPath = LFPG_TerritoryConfig.GetGroupsBackupPath();
+            string bak2Path = LFPG_TerritoryConfig.GetGroupsBackup2Path();
+            string slotPath = LFPG_TerritoryConfig.GetGroupsBackupSlotPath();
+            if (FileExist(finalPath))
+                DeleteFile(finalPath);
+            if (FileExist(tmpPath))
+                DeleteFile(tmpPath);
+            if (FileExist(bakPath))
+                DeleteFile(bakPath);
+            if (FileExist(bak2Path))
+                DeleteFile(bak2Path);
+            if (FileExist(slotPath))
+                DeleteFile(slotPath);
+            m_GroupsWrittenWhileMissing = false;
+            LFPG_Log.Error("Groups written during this session discarded: the save was not fresh.");
+        }
+
+        // With no groups source at load, every group in memory came from this
+        // session. Detach them and leave their flags abandoned, as a failed
+        // load would have left the world.
+        array<string> sessionIDs = new array<string>;
+        int sessionCount = m_Groups.Count();
+        int si;
+        for (si = 0; si < sessionCount; si = si + 1)
+        {
+            sessionIDs.Insert(m_Groups.GetKey(si));
+        }
+        for (si = 0; si < sessionIDs.Count(); si = si + 1)
+        {
+            string sessionID = sessionIDs[si];
+            LFPG_FlagBase sessionFlag = GetGroupFlag(sessionID);
+            UnregisterFlag(sessionID);
+            if (sessionFlag && sessionFlag.GetGroupID() == sessionID)
+            {
+                sessionFlag.SetGroupID("");
+                sessionFlag.ResetRaiseProgress();
+                RegisterAbandonedFlag(sessionFlag);
+            }
+        }
+        m_Groups.Clear();
+        m_PlayerToGroup.Clear();
+        m_GroupNames.Clear();
+        m_OrphanStrikes.Clear();
     }
 
     // Idempotente: se puede llamar tantas veces como haga falta.
@@ -1095,7 +1169,9 @@ class LFPG_GroupManager
             }
         }
 
-        if (worldTrusted)
+        // A missing groups source may still restore owned flags later. Queues of
+        // groups absent from memory are not stale then; keep them for the save.
+        if (worldTrusted && !m_GroupsSourceMissing)
             m_VehicleProtection.PruneMissingGroups(this);
         m_VehicleProtection.ApplyProtection(this, m_Config);
         if (worldTrusted)
@@ -4680,6 +4756,8 @@ class LFPG_GroupManager
         // tmp failed, so the next call writes the current in-memory state.
         if (retryPending)
             return SaveGroupsImpl();
+        if (m_GroupsSourceMissing)
+            m_GroupsWrittenWhileMissing = true;
         m_IsDirty = false;
         return true;
     }
