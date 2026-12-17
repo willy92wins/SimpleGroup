@@ -35,6 +35,9 @@
 //           admin/storage_counts.json, docs/SPEC-F2-storage-counts.md). Off by default.
 // v11 -> v12: timing lines for the load test (m_PerfLogEnabled, #10). Off by default.
 // v12 -> v13: server-wide message channel. Omitted or zero uses local chat.
+// Unversioned: m_TerritoryRadiusMeters defaults to 300 (was 500) and is now also
+// where constructions may stand. A config.json without the key gets it written
+// in once (AddMissingTerritoryRadius); every other byte of the file is kept.
 const int LFPG_CONFIG_VERSION = 13;
 
 // Decode a quoted JSON key with the engine, including escaped key names.
@@ -196,7 +199,7 @@ class LFPG_TerritoryConfig
         // Valores por defecto
         m_MaxGroupSize = 6;
         m_BuildRadiusMeters = 30;
-        m_TerritoryRadiusMeters = 500;
+        m_TerritoryRadiusMeters = 300;
         m_InviteDurationSeconds = 10;
         m_GroupNameMinLength = 3;
         m_GroupNameMaxLength = 24;
@@ -331,8 +334,10 @@ class LFPG_TerritoryConfig
             m_BuildRadiusMeters = 500;
         if (m_TerritoryRadiusMeters < 50)
             m_TerritoryRadiusMeters = 50;
-        if (m_TerritoryRadiusMeters > 10000)
-            m_TerritoryRadiusMeters = 10000;
+        // The territory radius is also the radius of the object scans that refresh
+        // and, on dissolve, delete a group's constructions; 1000 m bounds that cost.
+        if (m_TerritoryRadiusMeters > 1000)
+            m_TerritoryRadiusMeters = 1000;
         if (m_GroupNameMinLength < 1)
             m_GroupNameMinLength = 1;
         if (m_GroupNameMaxLength > 48)
@@ -350,7 +355,7 @@ class LFPG_TerritoryConfig
         if (previousBuildRadius != m_BuildRadiusMeters)
             LFPG_Log.Error("Config: m_BuildRadiusMeters " + previousBuildRadius.ToString() + " is outside 5-500; using " + m_BuildRadiusMeters.ToString() + ". Edit config.json to silence this.");
         if (previousTerritoryRadius != m_TerritoryRadiusMeters)
-            LFPG_Log.Info("Config: m_TerritoryRadiusMeters clamped to " + m_TerritoryRadiusMeters.ToString());
+            LFPG_Log.Error("Config: m_TerritoryRadiusMeters " + previousTerritoryRadius.ToString() + " is outside 50-1000; using " + m_TerritoryRadiusMeters.ToString() + ". Edit config.json to silence this.");
         if (previousInviteDuration != m_InviteDurationSeconds)
             LFPG_Log.Info("Config: m_InviteDurationSeconds clamped to " + m_InviteDurationSeconds.ToString());
 
@@ -857,6 +862,81 @@ class LFPG_TerritoryConfig
         return hasRoot && depth == 0 && !inString;
     }
 
+    // Writes "m_TerritoryRadiusMeters" into an existing config.json that lacks it,
+    // right after the opening brace, and keeps every other byte of the admin's file.
+    // Enforce has no rename: the original is first copied to config.json.pre-territory
+    // and checked, the new text goes to config.json.tmp and is checked, and only then
+    // is it copied over config.json. The final file is never deleted, so a failed
+    // copy leaves the original in place; a mismatching copy is restored from the
+    // backup. Any failure only logs: the value is already applied in memory.
+    protected static void AddMissingTerritoryRadius(string filePath, string raw, int keyCount, int value)
+    {
+        int brace = raw.IndexOf("{");
+        if (brace < 0)
+            return;
+        string entry = "\n    \"m_TerritoryRadiusMeters\": " + value.ToString();
+        if (keyCount > 0)
+            entry = entry + ",";
+        string tail = raw.Substring(brace + 1, raw.Length() - brace - 1);
+        string text = raw.Substring(0, brace + 1) + entry + tail;
+
+        string backupPath = filePath + ".pre-territory";
+        string tmpPath = filePath + ".tmp";
+        string failure = "";
+        if (FileExist(backupPath) && !LFPG_GroupsStorage.FilesEqual(filePath, backupPath))
+            failure = backupPath + " already exists with other content";
+        else if (!FileExist(backupPath) && (!CopyFile(filePath, backupPath) || !LFPG_GroupsStorage.FilesEqual(filePath, backupPath)))
+            failure = "cannot back up to " + backupPath;
+        else if (!WriteTextChunked(tmpPath, text))
+            failure = "cannot write " + tmpPath;
+        else
+        {
+            string written;
+            LFPG_TerritoryConfig probe = new LFPG_TerritoryConfig();
+            string probeError = "";
+            if (!LFPG_GroupsStorage.ReadText(tmpPath, written) || written != text)
+                failure = tmpPath + " did not read back";
+            else if (!JsonFileLoader<LFPG_TerritoryConfig>.LoadData(written, probe, probeError) || probe.m_TerritoryRadiusMeters != value)
+                failure = tmpPath + " does not parse: " + probeError;
+            else if (!CopyFile(tmpPath, filePath))
+                failure = "cannot copy " + tmpPath + " over " + filePath;
+            else if (!LFPG_GroupsStorage.FilesEqual(tmpPath, filePath))
+            {
+                failure = filePath + " did not verify";
+                if (!CopyFile(backupPath, filePath))
+                    failure = failure + "; restore it from " + backupPath;
+            }
+        }
+        if (FileExist(tmpPath))
+            DeleteFile(tmpPath);
+
+        if (failure != "")
+        {
+            LFPG_Log.Error("Config: m_TerritoryRadiusMeters is missing and could not be added to config.json (" + failure + "). Using " + value.ToString() + " for this session.");
+            return;
+        }
+        LFPG_Log.Info("Config: added m_TerritoryRadiusMeters " + value.ToString() + " to config.json. Previous file kept as " + backupPath + ".");
+    }
+
+    protected static bool WriteTextChunked(string path, string text)
+    {
+        FileHandle handle = OpenFile(path, FileMode.WRITE);
+        if (!handle)
+            return false;
+        int size = text.Length();
+        int offset = 0;
+        while (offset < size)
+        {
+            int length = size - offset;
+            if (length > 1000)
+                length = 1000;
+            FPrint(handle, text.Substring(offset, length));
+            offset = offset + length;
+        }
+        CloseFile(handle);
+        return true;
+    }
+
     static LFPG_TerritoryConfig Load()
     {
         LFPG_TerritoryConfig config;
@@ -943,6 +1023,11 @@ class LFPG_TerritoryConfig
                     config.m_PerfLogEnabled = defaults.m_PerfLogEnabled;
                 if (keys.Find("EnabledNotifications") < 0)
                     config.EnabledNotifications = defaults.EnabledNotifications;
+                if (keys.Find("m_TerritoryRadiusMeters") < 0)
+                {
+                    config.m_TerritoryRadiusMeters = defaults.m_TerritoryRadiusMeters;
+                    AddMissingTerritoryRadius(filePath, raw, keys.Count(), config.m_TerritoryRadiusMeters);
+                }
             }
             else
             {

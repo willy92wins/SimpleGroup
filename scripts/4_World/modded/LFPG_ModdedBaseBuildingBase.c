@@ -1,7 +1,10 @@
 // ============================================================================
 // LFPG_ModdedBaseBuildingBase.c - 4_World/modded
-// Intercepta construccion y destruccion de objetos basebuilding
-// para mantener el counter de deployed objects O(1)
+// Intercepta construccion y destruccion de objetos basebuilding.
+// Constructions take no furniture slot: a group may build them anywhere in its
+// territory, out to m_TerritoryRadiusMeters from its own raised flag. Foreign
+// territory is still refused. EEDelete keeps the untrack for objects counted by
+// an older build until the next recalibration drops them from the tracker.
 //
 // FIX D-5: CanBePlaced override como defensa en profundidad (admin tools, etc.)
 // FIX G-2: Bloquea tambien builds dentro de territorio ajeno
@@ -60,14 +63,11 @@ modded class BaseBuildingBase
             if (groupID == "")
                 return false;
 
-            if (!mgr.IsInBuildZone(playerUID, position))
+            if (!mgr.IsInTerritoryZone(playerUID, position))
                 return false;
 
             // FIX G-2: Rechaza si la posicion esta dentro del territorio de otro grupo
             if (mgr.IsPositionInOtherTerritory(position, groupID))
-                return false;
-
-            if (!mgr.CanDeploy(groupID))
                 return false;
         }
         else
@@ -87,12 +87,10 @@ modded class BaseBuildingBase
 
             if (!LFPG_ClientGroupCache.HasGroup())
                 return false;
-            if (!LFPG_ClientGroupCache.IsInBuildZone(position))
+            if (!LFPG_ClientGroupCache.IsInTerritoryZone(position))
                 return false;
             // FIX PLACEMENT: consistencia con Hologram (G-2 client-side)
             if (LFPG_ClientGroupCache.IsNearOtherTerritory(position))
-                return false;
-            if (!LFPG_ClientGroupCache.CanDeploy())
                 return false;
         }
 
@@ -146,7 +144,7 @@ modded class BaseBuildingBase
             return;
         }
 
-        if (!mgr.IsInBuildZone(playerUID, position))
+        if (!mgr.IsInTerritoryZone(playerUID, position))
         {
             LFPG_Log.Error("Build outside zone by " + playerUID + ". Deleting.");
             mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_OUTSIDE_ZONE));
@@ -164,27 +162,6 @@ modded class BaseBuildingBase
             GetGame().ObjectDelete(this);
             return;
         }
-
-        if (!mgr.CanDeploy(groupID))
-        {
-            LFPG_Log.Error("Deploy limit reached for group " + groupID);
-            mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_DEPLOY_LIMIT));
-            mgr.RecordBuildBlocked(playerUID, groupID, "build", LFPG_BLOCK_DEPLOY_LIMIT);
-            GetGame().ObjectDelete(this);
-            return;
-        }
-
-        // FIX C-3: Idempotencia - si ya esta trackeado (re-entrada por bug), no incrementar
-        if (LFPG_DeployTracker.IsTracked(this))
-            return;
-
-        string bbbMsg = "BBB Deploy counted: ";
-        bbbMsg = bbbMsg + GetType();
-        bbbMsg = bbbMsg + " for group ";
-        bbbMsg = bbbMsg + groupID;
-        LFPG_Log.Debug(bbbMsg);
-        mgr.IncrementDeployCount(groupID);
-        LFPG_DeployTracker.Track(this, groupID);
         #endif
     }
 

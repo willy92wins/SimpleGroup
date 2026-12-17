@@ -76,12 +76,9 @@ modded class ItemBase
                 return;
         }
 
-        // Basebuilding kits do not count as furniture: what occupies a slot is the
-        // structure they spawn. The note that used to sit here claimed
-        // ActionDeployObject.OnEndServer makes that structure run its own
-        // OnPlacementComplete. It does not: actiondeployobject.c:230-233 only deletes the
-        // kit, and fencekit.c:27-29 spawns the Fence with CreateObjectEx. LFPG_ModdedKits
-        // reconciles the count instead.
+        // Basebuilding kits do not count as furniture, and neither does the
+        // construction they spawn (LFPG_IsConstruction): constructions are bound only
+        // by the territory radius, checked in LFPG_IsDeployBlockedServer.
         if (IsBasebuildingKit())
             return;
 
