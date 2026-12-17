@@ -171,6 +171,9 @@ class LFPG_GroupManager
     // A save in a session that started with no groups source wrote groups files.
     // A late owned flag proves that save was not fresh: those files must not stay.
     protected bool m_GroupsWrittenWhileMissing;
+    // Set from MissionServer.OnMissionStart, once the engine has loaded the world.
+    // A missing-source save is not accepted as a fresh, writable world before this.
+    protected bool m_MissionStarted;
     // Retired C2S routes are ignored. Logged once so a modified client cannot flood the RPT.
     protected bool m_LoggedRetiredRpc;
 
@@ -225,6 +228,7 @@ class LFPG_GroupManager
         m_BootAuditDone = false;
         m_GroupsLoadFailed = false;
         m_GroupsWrittenWhileMissing = false;
+        m_MissionStarted = false;
         m_LoggedRetiredRpc = false;
         m_NeedsCounterRecalibration = true;
         m_RecalibrationTickCounter = 0;
@@ -468,6 +472,28 @@ class LFPG_GroupManager
         }
     }
 
+    // True when every groups file that could have been written this session is gone.
+    protected bool DeleteWrittenGroupsFiles()
+    {
+        string finalPath = LFPG_TerritoryConfig.GetGroupsPath();
+        string tmpPath = LFPG_TerritoryConfig.GetGroupsTmpPath();
+        string bakPath = LFPG_TerritoryConfig.GetGroupsBackupPath();
+        string bak2Path = LFPG_TerritoryConfig.GetGroupsBackup2Path();
+        string slotPath = LFPG_TerritoryConfig.GetGroupsBackupSlotPath();
+        bool allGone = true;
+        if (FileExist(finalPath) && !DeleteFile(finalPath))
+            allGone = false;
+        if (FileExist(tmpPath) && !DeleteFile(tmpPath))
+            allGone = false;
+        if (FileExist(bakPath) && !DeleteFile(bakPath))
+            allGone = false;
+        if (FileExist(bak2Path) && !DeleteFile(bak2Path))
+            allGone = false;
+        if (FileExist(slotPath) && !DeleteFile(slotPath))
+            allGone = false;
+        return allGone;
+    }
+
     // Called when a late owned flag proves the missing-source save was not fresh.
     // Removes the groups files and the groups this session created while the
     // audit wrongly trusted the world, so the save stays READ ONLY next boot.
@@ -475,23 +501,15 @@ class LFPG_GroupManager
     {
         if (m_GroupsWrittenWhileMissing)
         {
-            string finalPath = LFPG_TerritoryConfig.GetGroupsPath();
-            string tmpPath = LFPG_TerritoryConfig.GetGroupsTmpPath();
-            string bakPath = LFPG_TerritoryConfig.GetGroupsBackupPath();
-            string bak2Path = LFPG_TerritoryConfig.GetGroupsBackup2Path();
-            string slotPath = LFPG_TerritoryConfig.GetGroupsBackupSlotPath();
-            if (FileExist(finalPath))
-                DeleteFile(finalPath);
-            if (FileExist(tmpPath))
-                DeleteFile(tmpPath);
-            if (FileExist(bakPath))
-                DeleteFile(bakPath);
-            if (FileExist(bak2Path))
-                DeleteFile(bak2Path);
-            if (FileExist(slotPath))
-                DeleteFile(slotPath);
-            m_GroupsWrittenWhileMissing = false;
-            LFPG_Log.Error("Groups written during this session discarded: the save was not fresh.");
+            if (DeleteWrittenGroupsFiles())
+            {
+                m_GroupsWrittenWhileMissing = false;
+                LFPG_Log.Error("Groups written during this session discarded: the save was not fresh.");
+            }
+            else
+            {
+                LFPG_Log.Error("Groups written during this session could not be discarded; READ ONLY.");
+            }
         }
 
         // With no groups source at load, every group in memory came from this
@@ -655,7 +673,30 @@ class LFPG_GroupManager
 
     bool CanMutateGroups()
     {
-        return m_BootAuditDone && !m_GroupsLoadFailed && !m_IsShuttingDown;
+        return m_BootAuditDone && !m_GroupsLoadFailed && !m_IsShuttingDown && !IsFreshWorldLocked();
+    }
+
+    // A missing-source save is only a fresh world once the engine started the
+    // mission. Until then, no player can act and nothing may be written.
+    bool IsFreshWorldLocked()
+    {
+        return m_GroupsSourceMissing && !m_MissionStarted;
+    }
+
+    bool IsGroupsSourceMissing()
+    {
+        return m_GroupsSourceMissing;
+    }
+
+    // Called from modded MissionServer.OnMissionStart after super.OnMissionStart.
+    // The world is loaded by now: run the pending audit if it has not run and
+    // let a missing-source save be treated as fresh only from this point on.
+    void NotifyMissionStarted()
+    {
+        m_MissionStarted = true;
+        RunBootAudit();
+        if (m_BootAuditDone)
+            UpdateVehicleProtection();
     }
 
     void SendGroupsUnavailable(PlayerBase player)
@@ -903,6 +944,10 @@ class LFPG_GroupManager
         // The queued audit normally runs first. This covers a tick that arrives sooner.
         RunBootAudit();
 
+        // Retry a discard that failed earlier while the save stays READ ONLY.
+        if (m_GroupsLoadFailed && m_GroupsWrittenWhileMissing)
+            RevokeFreshWorldForLateFlag();
+
         // Por si alguna bandera se restauro tarde.
         ResolvePendingFlags();
 
@@ -1102,6 +1147,8 @@ class LFPG_GroupManager
             return;
         }
         if (!m_BootAuditDone)
+            return;
+        if (IsFreshWorldLocked())
             return;
 
         // Misses need a world that can be trusted, and are never counted in a
@@ -4582,8 +4629,12 @@ class LFPG_GroupManager
         if (m_GroupsLoadFailed)
             return false;
         m_IsDirty = true;
-        if (!m_BootAuditDone)
+        if (!m_BootAuditDone || IsFreshWorldLocked())
             return false;
+        // The first file this save may write is already untrusted if a late
+        // owned flag proves the save was not fresh, even if promotion fails.
+        if (m_GroupsSourceMissing)
+            m_GroupsWrittenWhileMissing = true;
         LFPG_GroupsFileData fileData = new LFPG_GroupsFileData();
         fileData.m_Version = LFPG_GROUPS_FILE_VERSION;
         fileData.m_Groups = new array<ref LFPG_GroupData>;
@@ -4756,8 +4807,6 @@ class LFPG_GroupManager
         // tmp failed, so the next call writes the current in-memory state.
         if (retryPending)
             return SaveGroupsImpl();
-        if (m_GroupsSourceMissing)
-            m_GroupsWrittenWhileMissing = true;
         m_IsDirty = false;
         return true;
     }

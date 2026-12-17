@@ -554,6 +554,10 @@ class LFPG_VehicleProtection
                 Transport ownerBound = null;
                 if (m_Bound.Find(newKey, ownerBound) && ownerBound && ownerBound != newcomer)
                     continue;
+                // With the groups source missing, a queue whose group is not in
+                // memory may belong to an old save waiting for its flag. Keep it.
+                if (mgr.IsGroupsSourceMissing() && !mgr.GroupExists(owner))
+                    continue;
                 // Another base keeps the vehicle until it is beyond that base's exit distance.
                 if (!HasLeftZone(owner, newcomer, mgr, cfg))
                     continue;
