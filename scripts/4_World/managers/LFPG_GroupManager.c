@@ -2390,9 +2390,9 @@ class LFPG_GroupManager
 
         // Auto-raise: una bandera recien colocada empieza completamente subida.
         // Decae con el tiempo segun la duracion del tier. Con m_LowTierFlagFixed = 1
-        // reclamar una bandera abandonada (T1/T2) no la rellena; con 0 se mantiene
-        // el comportamiento historico de izarla tambien al reclamar.
-        if (freshPlacement || !m_Config || m_Config.m_LowTierFlagFixed != 1)
+        // reclamar una bandera abandonada T1/T2 no la rellena; la T3 y la opcion a 0
+        // conservan el comportamiento historico de izarla tambien al reclamar.
+        if (freshPlacement || !m_Config || m_Config.m_LowTierFlagFixed != 1 || flag.GetTier() >= 3)
             flag.SetFullyRaised();
 
         // Persistir
