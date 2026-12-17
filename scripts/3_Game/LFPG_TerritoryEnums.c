@@ -97,6 +97,10 @@ const int LFPG_BLOCK_OTHER_TERRITORY  = 3;
 const int LFPG_BLOCK_DEPLOY_LIMIT     = 4;
 const int LFPG_BLOCK_GARDEN_LIMIT     = 5;
 
+// A furniture item dropped in the own zone with the furniture limit reached is not
+// returned: it stays on the ground, uncounted and unprotected, for this long.
+const int LFPG_UNPROTECTED_DROP_SECONDS = 1800;
+
 // Throttle min entre notificaciones del mismo motivo (evita spam por frame)
 // El Hologram llama NotifyPlacementBlocked por frame mientras el holograma esta activo;
 // con reset-on-valid, el usuario recibe una notificacion fresca cada vez que pasa de

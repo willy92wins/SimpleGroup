@@ -343,7 +343,11 @@ class LFPG_ClientGroupCache
             return;
 
         string title = "#STR_LFPG_MOD_NAME";
-        if (s_EnabledNotifications)
+        // A line from GetGame().Chat is a game message, and the vanilla chat drops it
+        // when the player turns game messages off in the options. Then nothing would
+        // reach the player, so the toast carries it instead.
+        bool chatHidden = g_Game.GetProfileOption(EDayZProfilesOptions.GAME_MESSAGES);
+        if (s_EnabledNotifications || chatHidden)
         {
             string icon = "set:dayz_gui image:ui_info";
             NotificationSystem.AddNotificationExtended(duration, title, msg, icon);
