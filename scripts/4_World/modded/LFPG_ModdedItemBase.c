@@ -19,6 +19,8 @@ modded class ItemBase
 {
     // Set by OnPlacementComplete. The next hands-to-ground move is ignored once.
     protected bool m_LFPG_JustPlaced;
+    // Server time of the last over-limit drop; the removal timer checks it is still this drop.
+    int m_LFPG_UnprotectedDropMs;
 
     // Helper: single furniture predicate shared with the recount.
     protected bool LFPG_IsFurniture()
@@ -247,6 +249,8 @@ modded class ItemBase
         {
             // Leaving the ground ends any placement: a stale mark must never skip a later drop.
             m_LFPG_JustPlaced = false;
+            // It also ends an over-limit drop: its removal timer must not hit a later placement.
+            m_LFPG_UnprotectedDropMs = 0;
 
             // BBB/Garden tienen sus propios handlers (y no se pueden "recoger")
             if (!IsInherited(BaseBuildingBase) && !IsInherited(GardenPlot))
@@ -456,9 +460,23 @@ modded class ItemBase
             {
                 if (dropIsGreenhouse && !mgr.CanPlaceGarden(groupID))
                     blockReason = LFPG_BLOCK_GARDEN_LIMIT;
-                else if (!dropIsGreenhouse && !mgr.CanDeploy(groupID))
-                    blockReason = LFPG_BLOCK_DEPLOY_LIMIT;
             }
+        }
+
+        // Furniture limit reached in the own zone: the drop stays, but the item is not
+        // counted, the flag does not protect it and it is removed after a while.
+        if (enforceRestrictions && blockReason == LFPG_BLOCK_NONE && inOwnTerritory && !inOtherTerritory && !isNoBaseReqDrop && !dropIsGreenhouse && !mgr.CanDeploy(groupID))
+        {
+            LFPG_LeaveUnprotected(pb);
+            mgr.SendErrorToPlayer(identity, pb, "#STR_LFPG_DROP_UNPROTECTED");
+
+            string unprotLog = "Drop over furniture limit left unprotected for ";
+            unprotLog = unprotLog + playerUID;
+            unprotLog = unprotLog + " (";
+            unprotLog = unprotLog + GetType();
+            unprotLog = unprotLog + ")";
+            LFPG_Log.Info(unprotLog);
+            return;
         }
 
         if (blockReason != LFPG_BLOCK_NONE)
@@ -512,6 +530,22 @@ modded class ItemBase
             }
         }
         #endif
+    }
+
+    // Short lifetime (kept through a restart) plus a timer, because the economy does
+    // not remove an item while a player stays near it. A lifetime max below the
+    // refresh threshold keeps the flag refresh from restoring it.
+    protected void LFPG_LeaveUnprotected(PlayerBase player)
+    {
+        float seconds = LFPG_UNPROTECTED_DROP_SECONDS;
+        SetLifetimeMax(seconds);
+        SetLifetime(seconds);
+
+        int stamp = GetGame().GetTime();
+        if (stamp == 0)
+            stamp = 1;
+        m_LFPG_UnprotectedDropMs = stamp;
+        GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).CallLater(LFPG_RemoveUnprotectedDrop, LFPG_UNPROTECTED_DROP_SECONDS * 1000, false, this, stamp);
     }
 
     // Reject a swap that would leave a listed item on the ground in a foreign territory.
@@ -578,6 +612,32 @@ void LFPG_ReturnBlockedDrop(EntityAI item, PlayerBase player)
 
     // The move is queued. Log only if it is still on the ground a second later.
     GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).CallLater(LFPG_LogDropReturnIfStillGround, 1000, false, item);
+}
+
+// Removes an over-limit drop if it is still where that drop left it. A pick-up and a
+// later drop change the stamp, and an item counted since then is the base's again.
+void LFPG_RemoveUnprotectedDrop(ItemBase item, int stamp)
+{
+    if (!item)
+        return;
+    if (item.m_LFPG_UnprotectedDropMs != stamp)
+        return;
+    if (LFPG_DeployTracker.IsTracked(item))
+        return;
+
+    GameInventory dropInv = item.GetInventory();
+    if (!dropInv)
+        return;
+    InventoryLocation dropLoc = new InventoryLocation;
+    if (!dropInv.GetCurrentInventoryLocation(dropLoc))
+        return;
+    if (dropLoc.GetType() != InventoryLocationType.GROUND)
+        return;
+
+    string removeMsg = "Unprotected drop removed: ";
+    removeMsg = removeMsg + item.GetType();
+    LFPG_Log.Info(removeMsg);
+    GetGame().ObjectDelete(item);
 }
 
 void LFPG_LogDropReturnIfStillGround(EntityAI item)

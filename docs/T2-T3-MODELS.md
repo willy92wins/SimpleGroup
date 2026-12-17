@@ -22,12 +22,13 @@ Las tres banderas usan referencias a los materiales instalados con el juego. Cad
 | Cabezas de clavo | Ambas T3 | `DZ/gear/consumables/data/pile_of_nails_co.paa` y `pile of nails.rvmat` de `Nails_Loose_10` |
 | Anillas de la cuerda | T2 y ambas T3 | `DZ/gear/tools/data/metal_pipe_co.paa` y `metal_pipe.rvmat` |
 | Pivote superior y su base | T3 y T3 eléctrica | `DZ/gear/tools/data/metal_pipe_co.paa` y `metal_pipe.rvmat` |
+| Aros del tronco | T2 y ambas T3 | `DZ/gear/tools/data/metal_pipe_co.paa` y `metal_pipe.rvmat` |
 
 Se verificaron los mapas y las etapas del material de los P3D compilados frente a `Single_Metal_Sheet.p3d`, `nails_loose_10.p3d` y `metal_pipe.p3d` del juego. En la T3 eléctrica, la caja y los cables conservan sus materiales.
 
 ## Aros del tronco
 
-El aro de la T2 y los cuatro aros de cada T3 vuelven a usar `sg_bands.rvmat` con los mapas propios de `data/Textures/additives/metal/`. La separación entre el aro y la anilla añade una sección de material a cada modelo. El número de triángulos se mantiene.
+El aro de la T2 y los cuatro aros de cada T3 usan desde el 17 de diciembre de 2026 el mismo `metal_pipe` que el pivote y las anillas, para que todo el metal de la bandera se vea igual. Solo cambió el material de esas caras (84 en la T2 y 336 en cada T3); la geometría y las UV son las mismas. Los ficheros `sg_bands` de la tabla siguen en `data/Textures/additives/metal/`, pero ningún modelo los usa ya.
 
 | Archivo | Uso | Bytes |
 |---|---|---:|
@@ -42,9 +43,9 @@ Ejecuta este bloque de PowerShell desde la raíz del mod con los siete archivos 
 
 ```powershell
 $sha256T2T3 = [ordered]@{
-    'data/T2/T2_Flagpole.p3d'                         = '73a0366391923d9961bdb70c77269ef7af16cacba42789c696f79f846da219b4'
-    'data/T3/T3_Flagpole.p3d'                         = 'ed51bfe78f10f02dce1d4ccc060de024c8ef47f0ab397d5951816517af0322b4'
-    'data/T3/T3_Electric_Flagpole.p3d'                = '46d9e3a3b8b6592477c3091d404984dad980f1841b4edce6692331128be9a4ee'
+    'data/T2/T2_Flagpole.p3d'                         = '5417c86731f1d107e07e7dd79736681751bc912859acf508b152c3061cdb9def'
+    'data/T3/T3_Flagpole.p3d'                         = 'a824d1aae133ee894a4cb84b5c04059d4fb73a68534f9d9f344e14213110cc01'
+    'data/T3/T3_Electric_Flagpole.p3d'                = '7c16033cb6983840a30608c4b5a0d24620831dc64128160a6034b9f2191321b1'
     'data/Textures/additives/metal/sg_bands_co.paa'   = 'fb1d6d38098137a60321349333165566d2cf62503f4e108d35ec0d9ce4991aec'
     'data/Textures/additives/metal/sg_bands_nohq.paa' = '96623fb87efbefecf8f082d65042e1fcb2577dd95903b23f784d45c8b35aa8a8'
     'data/Textures/additives/metal/sg_bands_smdi.paa' = '6f270a94a3218b65b5ccc3ab8bee2d72e2ba57633b0d25bf0a9b12cb9361fc9a'

@@ -2045,6 +2045,11 @@ class LFPG_GroupManager
             if (!ent)
                 continue;
 
+            // An item dropped over the furniture limit is not part of the base.
+            ItemBase recalItem = ItemBase.Cast(ent);
+            if (recalItem && recalItem.m_LFPG_UnprotectedDropMs != 0)
+                continue;
+
             // AUDIT #10 L2-F08 / P1-F12: mismas reglas que el camino vivo. Las
             // listas A (NoBaseRequired) y B (Unrestricted) no cuentan en ningun
             // handler de placement ni de drop (ModdedItemBase OnPlacementComplete
