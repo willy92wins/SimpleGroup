@@ -54,6 +54,16 @@ modded class Hologram
 
         vector projPos = GetProjectionPosition();
 
+        // Vanilla leaves the projection at the map origin while it has no surface
+        // to put it on, for example aiming at a structure from on top of it. That
+        // is not a position: vanilla's own checks already refuse it, and judging it
+        // here told players on their own base they were outside their territory.
+        if (projPos == vector.Zero)
+        {
+            LFPG_ClientGroupCache.NotifyPlacementBlocked(LFPG_BLOCK_NONE);
+            return;
+        }
+
         if (!LFPG_ClientGroupCache.s_PlacementRulesReceived)
         {
             LFPG_RequestResyncIfNeeded();

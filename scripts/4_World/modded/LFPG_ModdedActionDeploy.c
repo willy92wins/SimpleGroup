@@ -87,7 +87,8 @@ modded class ActionDeployObject
                 if (holoLocal)
                 {
                     vector pos = holoLocal.GetProjectionPosition();
-                    if (LFPG_IsDeployBlockedClient(item, pos))
+                    // An unplaced projection sits at the origin: leave it to vanilla.
+                    if (pos != vector.Zero && LFPG_IsDeployBlockedClient(item, pos))
                     {
                         // Same throttle as the hologram when both see the denial.
                         if (LFPG_FlagKit_T1.Cast(item) && LFPG_ClientGroupCache.IsNoBaseRequiredCached(item))
