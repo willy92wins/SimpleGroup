@@ -35,10 +35,12 @@
 //           admin/storage_counts.json, docs/SPEC-F2-storage-counts.md). Off by default.
 // v11 -> v12: timing lines for the load test (m_PerfLogEnabled, #10). Off by default.
 // v12 -> v13: server-wide message channel. Omitted or zero uses local chat.
+// v13 -> v14: m_LowTierFlagFixed. 1 (default): T1 and T2 flags do not offer Raise
+//            or Lower; they are raised at placement and only decay until upgraded.
 // Unversioned: m_TerritoryRadiusMeters defaults to 300 (was 500) and is now also
 // where constructions may stand. A config.json without the key gets it written
 // in once (AddMissingTerritoryRadius); every other byte of the file is kept.
-const int LFPG_CONFIG_VERSION = 13;
+const int LFPG_CONFIG_VERSION = 14;
 
 // Decode a quoted JSON key with the engine, including escaped key names.
 class LFPG_ConfigKeyToken
@@ -144,6 +146,12 @@ class LFPG_TerritoryConfig
     float m_VehicleSlotsPerGroup;
     float m_MotorbikeSlotWeight;
     bool m_DeleteExcessVehiclesOnBoot;
+
+    // --- Banderas T1/T2 (v14) ---
+    // 1: T1 and T2 flags do not offer Raise/Lower; they are placed fully raised
+    // and only decay until upgraded. 0: the historical behaviour (manual raise/lower).
+    // Any other value is read as 0.
+    int m_LowTierFlagFixed;
 
     // --- Energia T3 ---
     // 1: the T2 upgrades to the electric T3 (LFPG_Flag_T3_Electric); 0: to the plain T3.
@@ -292,6 +300,8 @@ class LFPG_TerritoryConfig
         m_NoDropInForeignTerritoryTypes = new array<string>;
         string nd1 = "WoodenCrate"; m_NoDropInForeignTerritoryTypes.Insert(nd1);
 
+        m_LowTierFlagFixed = 1;
+
         m_BatteryFlag = 0;
         m_BatteryDrainPerSecond = 0.01;
         m_PowerGridConsumption = 10.0;
@@ -380,6 +390,13 @@ class LFPG_TerritoryConfig
 
         if (!m_TierFlagActionsEnabled)
             m_TierFlagActionsEnabled = new array<int>;
+
+        // Banderas T1/T2 (v14)
+        if (m_LowTierFlagFixed != 0 && m_LowTierFlagFixed != 1)
+        {
+            LFPG_Log.Info("Config: m_LowTierFlagFixed " + m_LowTierFlagFixed.ToString() + " is not 0 or 1, using 0");
+            m_LowTierFlagFixed = 0;
+        }
 
         // Energia T3
         if (m_BatteryFlag != 0 && m_BatteryFlag != 1)
@@ -601,6 +618,9 @@ class LFPG_TerritoryConfig
     // Retorna si las acciones de subir/bajar bandera estan habilitadas para el tier
     bool IsFlagActionEnabled(int tier)
     {
+        // v14: with m_LowTierFlagFixed = 1 the low tiers have no manual raise/lower.
+        if (m_LowTierFlagFixed == 1 && tier <= 2)
+            return false;
         int idx = tier - 1;
         if (idx < 0)
             idx = 0;
@@ -1005,6 +1025,9 @@ class LFPG_TerritoryConfig
                     config.m_MotorbikeSlotWeight = defaults.m_MotorbikeSlotWeight;
                 if (keys.Find("m_DeleteExcessVehiclesOnBoot") < 0)
                     config.m_DeleteExcessVehiclesOnBoot = defaults.m_DeleteExcessVehiclesOnBoot;
+                // Absent v14 key: T1 and T2 flags stay fixed (raised at placement, no Raise/Lower).
+                if (keys.Find("m_LowTierFlagFixed") < 0)
+                    config.m_LowTierFlagFixed = defaults.m_LowTierFlagFixed;
                 // Absent v8 key: the plain T3, as before the option existed for new flags.
                 if (keys.Find("m_BatteryFlag") < 0)
                     config.m_BatteryFlag = defaults.m_BatteryFlag;

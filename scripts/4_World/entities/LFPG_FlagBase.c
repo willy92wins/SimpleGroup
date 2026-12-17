@@ -101,6 +101,16 @@ class LFPG_FlagBase extends ItemBase
         #endif
     }
 
+    override void EEInit()
+    {
+        super.EEInit();
+        #ifdef SERVER
+        // Also covers flags spawned outside CreateGroup/AfterStoreLoad (e.g. admin
+        // spawn): with m_LowTierFlagFixed = 1 a low tier never offers Raise/Lower.
+        InitFlagActionsEnabled();
+        #endif
+    }
+
     void ~LFPG_FlagBase()
     {
         // Cancelar CallLater pendiente de DeactivateInviteMode
@@ -945,8 +955,6 @@ class LFPG_FlagBase extends ItemBase
         AddAction(LFPG_ActionInvite);
         AddAction(LFPG_ActionJoinGroup);
         AddAction(LFPG_ActionDestroyFlag);
-        AddAction(LFPG_ActionUpgradeT2);
-        AddAction(LFPG_ActionUpgradeT3);
     }
 
     // ========================================================================

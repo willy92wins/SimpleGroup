@@ -1,8 +1,10 @@
 // ============================================================================
 // LFPG_ActionUpgradeT3.c - 4_World/actions
-// Upgrade T2 -> T3: Pickaxe + 3 WoodenLogs + 1 Rope + 60 Nails + 10 Stones + vanilla flag
-// (LFPG_ActionGuards.HasT3UpgradeMaterials); the flag moves to the T3 (UpgradeFlag)
-// ActionContinuousBase: mantener F (patron vanilla ActionBuildPart)
+// Upgrade T2 -> T3: Pickaxe + 3 WoodenLogs + 1 Rope + 60 Nails + 10 Stones
+// + 4 MetalPlatePieces + vanilla flag (LFPG_ActionGuards.HasT3UpgradeMaterials);
+// the flag moves to the T3 (UpgradeFlag)
+// ContinuousDefaultActionInput (left click with the tool in hands), as vanilla
+// ActionBuildPart (actionbuildpart.c / actioncontinuousbase.c:179-182)
 // Client usa Cache, server valida en OnFinishProgressServer
 // ============================================================================
 
@@ -36,7 +38,7 @@ class LFPG_ActionUpgradeT3 extends ActionContinuousBase
 
     override typename GetInputType()
     {
-        return ContinuousInteractActionInput;
+        return ContinuousDefaultActionInput;
     }
 
     override bool HasTarget()

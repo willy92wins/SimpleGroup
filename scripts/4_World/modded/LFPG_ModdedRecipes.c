@@ -10,5 +10,6 @@ modded class PluginRecipesManagerBase
     {
         super.RegisterRecipies();
         RegisterRecipe(new LFPG_CraftFlagKitT1);
+        RegisterRecipe(new LFPG_CutMetalPlateIntoPieces);
     }
 };

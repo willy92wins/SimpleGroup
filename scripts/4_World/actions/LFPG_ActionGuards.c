@@ -88,6 +88,8 @@ class LFPG_ActionGuards
             return false;
         if (!HasUpgradeQuantity(flag, "LFPG_FlagStones", 10))
             return false;
+        if (!HasUpgradeQuantity(flag, "LFPG_FlagPlatePieces", 4))
+            return false;
 
         string slotBanner = "Material_FPole_Flag";
         EntityAI banner = flag.FindAttachmentBySlotName(slotBanner);

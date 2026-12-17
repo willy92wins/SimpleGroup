@@ -1,6 +1,8 @@
 // ============================================================================
 // LFPG_ActionUpgradeT2.c - 4_World/actions
 // Upgrade T1 -> T2: SledgeHammer + 1 WoodenLog + 3 WoodenPlank + 10 Nail
+// ContinuousDefaultActionInput (left click with the tool in hands), as vanilla
+// ActionBuildPart (actionbuildpart.c / actioncontinuousbase.c:179-182).
 // Patron: LFPG_ActionUpgradeSolarPanel (LFPowerGrid v0.7.47)
 // ============================================================================
 
@@ -32,7 +34,7 @@ class LFPG_ActionUpgradeT2 extends ActionContinuousBase
 
     override typename GetInputType()
     {
-        return ContinuousInteractActionInput;
+        return ContinuousDefaultActionInput;
     }
 
     override bool HasTarget()
