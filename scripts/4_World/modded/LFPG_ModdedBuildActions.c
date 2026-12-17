@@ -28,6 +28,10 @@ class LFPG_BuildGate
     // client half falls through to the cache check in ActionCondition below.
     // One rule for every gated action: outside a zone it is allowed; inside a zone
     // only a member of the owner group passes.
+    // A construction (LFPG_IsConstruction) may stand anywhere in a territory, so
+    // past every build radius it still belongs to the nearest flag within the
+    // territory radius. Where two territories overlap, a member of either group
+    // whose own raised flag covers the construction passes as well.
     static bool AllowsPartFor(PlayerBase player, Object targetObj)
     {
         if (!targetObj)
@@ -41,9 +45,14 @@ class LFPG_BuildGate
         if (!mgr)
             return !GetGame().IsDedicatedServer();
 
+        vector targetPos = targetObj.GetPosition();
+        string ownerGroup = mgr.FindGroupIDAtPosition(targetPos);
+        string territoryOwner = "";
+        if (LFPG_IsConstruction(EntityAI.Cast(targetObj)))
+            territoryOwner = mgr.FindGroupIDAtPosition(targetPos, true);
+
         // Not inside any territory: nothing to protect.
-        string ownerGroup = mgr.FindGroupIDAtPosition(targetObj.GetPosition());
-        if (ownerGroup == "")
+        if (ownerGroup == "" && territoryOwner == "")
             return true;
 
         if (!player)
@@ -54,7 +63,13 @@ class LFPG_BuildGate
             return false;
 
         // A player with no group gets "" here, which never matches an owner group.
-        return mgr.GetPlayerGroupID(identity.GetPlainId()) == ownerGroup;
+        string actorUID = identity.GetPlainId();
+        string actorGroup = mgr.GetPlayerGroupID(actorUID);
+        if (ownerGroup != "")
+            return actorGroup == ownerGroup;
+        if (actorGroup == territoryOwner)
+            return true;
+        return mgr.IsInTerritoryZone(actorUID, targetPos);
     }
 
     static bool AllowsPart(ActionData action_data)
@@ -101,6 +116,10 @@ class LFPG_BuildGate
 
         // Inside our own build zone the server resolves the nearest owner as us.
         if (LFPG_ClientGroupCache.IsInBuildZone(targetPos))
+            return true;
+
+        // A construction inside our own territory passes on the server too.
+        if (LFPG_IsConstruction(EntityAI.Cast(targetObj)) && LFPG_ClientGroupCache.IsInTerritoryZone(targetPos))
             return true;
 
         return !LFPG_ClientGroupCache.IsNearOtherTerritory(targetPos);

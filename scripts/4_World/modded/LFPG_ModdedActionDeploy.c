@@ -182,13 +182,14 @@ bool LFPG_IsDeployBlockedClient(ItemBase item, vector pos)
     if (!LFPG_ClientGroupCache.HasGroup())
         return true;
 
-    if (!LFPG_ClientGroupCache.IsInBuildZone(pos))
+    // A construction kit may go anywhere in the territory and takes no slot.
+    if (!LFPG_ClientGroupCache.IsInPlacementZone(pos, item))
         return true;
 
     if (LFPG_ClientGroupCache.IsNearOtherTerritory(pos))
         return true;
 
-    if (!LFPG_ClientGroupCache.CanDeploy())
+    if (!LFPG_IsConstruction(item) && !LFPG_ClientGroupCache.CanDeploy())
         return true;
 
     return false;
@@ -239,13 +240,14 @@ bool LFPG_IsDeployBlockedServer(PlayerBase player, ItemBase item, vector pos)
     if (groupID == "")
         return true;
 
-    if (!mgr.IsInBuildZone(playerUID, pos))
+    // A construction kit may go anywhere in the territory and takes no slot.
+    if (!mgr.IsInPlacementZone(playerUID, pos, item))
         return true;
 
     if (mgr.IsPositionInOtherTerritory(pos, groupID))
         return true;
 
-    if (!mgr.CanDeploy(groupID))
+    if (!LFPG_IsConstruction(item) && !mgr.CanDeploy(groupID))
         return true;
 
     return false;

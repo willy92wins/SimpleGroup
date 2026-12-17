@@ -1308,7 +1308,11 @@ class LFPG_GroupManager
 
         bool skipVehicles = m_Config.m_OverrideVehicleLifetime;
         vector refreshPos = flag.GetPosition();
+        // Constructions may stand anywhere in the territory, so the scan reaches the
+        // territory radius; past the build radius only constructions are refreshed.
         float refreshRadius = m_Config.m_BuildRadiusMeters;
+        if (m_Config.m_TerritoryRadiusMeters > refreshRadius)
+            refreshRadius = m_Config.m_TerritoryRadiusMeters;
 
         m_RecalObjectBuffer.Clear();
         m_RecalCargoBuffer.Clear();
@@ -1349,6 +1353,15 @@ class LFPG_GroupManager
             // their own lifetime. Vehicles stay under the rule above.
             if (!Transport.Cast(refreshEnt) && m_Config.IsTypeExcludedFromFurniture(refreshEnt))
                 continue;
+            // Constructions themselves, not loose kits, reach the territory radius.
+            if (!BaseBuildingBase.Cast(refreshEnt))
+            {
+                vector refreshEntPos = refreshEnt.GetPosition();
+                float refreshDx = refreshEntPos[0] - refreshPos[0];
+                float refreshDz = refreshEntPos[2] - refreshPos[2];
+                if ((refreshDx * refreshDx) + (refreshDz * refreshDz) > m_Config.m_BuildRadiusSq)
+                    continue;
+            }
 
             float lifeMax = refreshEnt.GetLifetimeMax();
             if (lifeMax < lifeThreshold)
@@ -1654,6 +1667,31 @@ class LFPG_GroupManager
     // ========================================================================
     bool IsInBuildZone(string playerUID, vector buildPos)
     {
+        if (!m_Config)
+            return false;
+        return IsInOwnZone(playerUID, buildPos, m_Config.m_BuildRadiusSq);
+    }
+
+    // Constructions (LFPG_IsConstruction) may stand anywhere in the group's
+    // territory: same checks as IsInBuildZone, out to m_TerritoryRadiusMeters.
+    bool IsInTerritoryZone(string playerUID, vector buildPos)
+    {
+        if (!m_Config)
+            return false;
+        return IsInOwnZone(playerUID, buildPos, m_Config.m_TerritoryRadiusSq);
+    }
+
+    // The zone a placement of ent needs: territory for a construction, build
+    // radius for everything else.
+    bool IsInPlacementZone(string playerUID, vector buildPos, EntityAI ent)
+    {
+        if (LFPG_IsConstruction(ent))
+            return IsInTerritoryZone(playerUID, buildPos);
+        return IsInBuildZone(playerUID, buildPos);
+    }
+
+    protected bool IsInOwnZone(string playerUID, vector buildPos, float radiusSq)
+    {
         // 1. Lookup grupo del jugador - O(1)
         if (!m_PlayerToGroup.Contains(playerUID))
             return false;
@@ -1683,7 +1721,7 @@ class LFPG_GroupManager
         float dx = buildPos[0] - flagPos[0];
         float dz = buildPos[2] - flagPos[2];
         float distSq = (dx * dx) + (dz * dz);
-        if (distSq > m_Config.m_BuildRadiusSq)
+        if (distSq > radiusSq)
             return false;
 
         // 5. Check bandera levantada (lazy compute)
@@ -1722,13 +1760,17 @@ class LFPG_GroupManager
     // FIX I-24: Retorna el groupID cuya distancia sea MENOR (no el primero)
     //           para consistencia cuando hay builds solapadas.
     // ========================================================================
-    string FindGroupIDAtPosition(vector pos)
+    // territory=true searches out to the territory radius: the owner of a
+    // construction, which may stand anywhere in its group's territory.
+    string FindGroupIDAtPosition(vector pos, bool territory = false)
     {
         if (!m_Config)
             return "";
 
         string bestGroupID = "";
         float bestDistSq = m_Config.m_BuildRadiusSq;
+        if (territory)
+            bestDistSq = m_Config.m_TerritoryRadiusSq;
 
         int j;
         int cnt = m_FlagPositions.Count();
@@ -3501,6 +3543,7 @@ class LFPG_GroupManager
 
         // Config values sincronizados (m_Config garantizado por Init)
         rpc.Write(m_Config.m_BuildRadiusSq);
+        rpc.Write(m_Config.m_TerritoryRadiusSq);
         rpc.Write(m_Config.m_MaxGardenPlotsPerFlag);
         rpc.Write(m_Config.m_MaxGroupSize);
 
@@ -3629,6 +3672,7 @@ class LFPG_GroupManager
         }
 
         rpc.Write(m_Config.m_BuildRadiusSq);
+        rpc.Write(m_Config.m_TerritoryRadiusSq);
         rpc.Write(group.m_GardenPlotCount);
         rpc.Write(m_Config.m_MaxGardenPlotsPerFlag);
         rpc.Write(group.GetMemberCount());
@@ -3821,7 +3865,11 @@ class LFPG_GroupManager
             return;
 
         vector pos = flag.GetPosition();
+        // Constructions reach the territory radius; everything else stays within
+        // the build radius (checked per object below).
         float radius = m_Config.m_BuildRadiusMeters;
+        if (m_Config.m_TerritoryRadiusMeters > radius)
+            radius = m_Config.m_TerritoryRadiusMeters;
         string ownerGroupID = group.m_GroupID;
 
         m_RecalObjectBuffer.Clear();
@@ -3846,8 +3894,11 @@ class LFPG_GroupManager
             if (m_Config && (m_Config.IsNoBaseRequired(ent) || m_Config.IsUnrestricted(ent)))
                 continue;
 
-            // Verificar que pertenece a ESTE grupo (evita danyo colateral con bases cercanas)
-            string objOwner = FindGroupIDAtPosition(ent.GetPosition());
+            // Verificar que pertenece a ESTE grupo (evita danyo colateral con bases cercanas).
+            // A construction belongs to the nearest flag within the territory radius;
+            // anything else to the nearest within the build radius.
+            bool isConstruction = (BaseBuildingBase.Cast(obj) != null);
+            string objOwner = FindGroupIDAtPosition(ent.GetPosition(), isConstruction);
             if (objOwner != ownerGroupID)
                 continue;
 
@@ -3857,6 +3908,13 @@ class LFPG_GroupManager
                 GetGame().ObjectDelete(obj);
                 continue;
             }
+
+            // Past the build radius only constructions are the group's.
+            vector destroyPos = ent.GetPosition();
+            float destroyDx = destroyPos[0] - pos[0];
+            float destroyDz = destroyPos[2] - pos[2];
+            if ((destroyDx * destroyDx) + (destroyDz * destroyDz) > m_Config.m_BuildRadiusSq)
+                continue;
 
             // GardenPlot y derivados
             if (GardenPlot.Cast(obj))

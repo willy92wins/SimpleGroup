@@ -7,6 +7,7 @@
 //   GardenPlot + EnablePlots   -> CanPlaceGarden
 //   GardenPlot + !EnablePlots  -> CanDeploy (cuenta como mueble)
 //   Greenhouse en whitelist    -> CanPlaceGarden
+//   Construcciones             -> sin limite, zona = radio de territorio
 //   Todo lo demas              -> CanDeploy
 //
 // FIX C-4: LFPG checks ANTES del if (m_IsColliding) para prevalecer sobre
@@ -101,7 +102,7 @@ modded class Hologram
             LFPG_RequestResyncIfNeeded();
             blockReason = LFPG_BLOCK_NO_GROUP;
         }
-        else if (!LFPG_ClientGroupCache.IsInBuildZone(projPos))
+        else if (!LFPG_ClientGroupCache.IsInPlacementZone(projPos, m_Parent))
         {
             blockReason = LFPG_BLOCK_OUTSIDE_ZONE;
         }
@@ -136,8 +137,9 @@ modded class Hologram
                 if (!LFPG_ClientGroupCache.CanPlaceGarden())
                     blockReason = LFPG_BLOCK_GARDEN_LIMIT;
             }
-            else
+            else if (!LFPG_IsConstruction(m_Parent))
             {
+                // Constructions take no furniture slot.
                 if (!LFPG_ClientGroupCache.CanDeploy())
                     blockReason = LFPG_BLOCK_DEPLOY_LIMIT;
             }
