@@ -190,9 +190,7 @@ bool LFPG_IsDeployBlockedClient(ItemBase item, vector pos)
     if (LFPG_ClientGroupCache.IsNearOtherTerritory(pos))
         return true;
 
-    if (!LFPG_IsConstruction(item) && !LFPG_ClientGroupCache.CanDeploy())
-        return true;
-
+    // Over the furniture limit the placement goes ahead unprotected (OnPlacementComplete).
     return false;
 }
 
@@ -248,9 +246,7 @@ bool LFPG_IsDeployBlockedServer(PlayerBase player, ItemBase item, vector pos)
     if (mgr.IsPositionInOtherTerritory(pos, groupID))
         return true;
 
-    if (!LFPG_IsConstruction(item) && !mgr.CanDeploy(groupID))
-        return true;
-
+    // Over the furniture limit the placement goes ahead unprotected (OnPlacementComplete).
     return false;
 }
 

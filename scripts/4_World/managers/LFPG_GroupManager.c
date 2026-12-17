@@ -838,6 +838,8 @@ class LFPG_GroupManager
         // Usa GetTime (ms) para no depender del intervalo del tick caller
         if (m_NeedsCounterRecalibration)
         {
+            // Every stored item has loaded by now; unclaimed entries are gone.
+            LFPG_UnprotectedDrops.PruneUnclaimed();
             RecalibrateCounters();
             m_NeedsCounterRecalibration = false;
             m_RecalibrationTickCounter = GetGame().GetTime();
