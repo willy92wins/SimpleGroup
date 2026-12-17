@@ -21,7 +21,7 @@ bool LFPG_IsConstruction(EntityAI ent)
         return true;
     if (ent.IsInherited(FenceKit) || ent.IsInherited(WatchtowerKit))
         return true;
-    if (ent.IsInherited(ShelterKit) || ent.IsInherited(TotemKit))
+    if (ent.IsInherited(ShelterKit) || ent.IsInherited(TerritoryFlagKit))
         return true;
     return false;
 }
