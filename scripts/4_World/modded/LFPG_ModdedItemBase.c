@@ -21,6 +21,37 @@ modded class ItemBase
     protected bool m_LFPG_JustPlaced;
     // Server time of the last over-limit drop; the removal timer checks it is still this drop.
     int m_LFPG_UnprotectedDropMs;
+    // True while the item is over the furniture limit. Clients hide the flag icon.
+    protected bool m_LFPG_UnprotectedNet;
+
+    void ItemBase()
+    {
+        m_LFPG_UnprotectedNet = false;
+        string varUnprotected = "m_LFPG_UnprotectedNet";
+        RegisterNetSyncVariableBool(varUnprotected);
+    }
+
+    bool LFPG_IsUnprotected()
+    {
+        return m_LFPG_UnprotectedNet;
+    }
+
+    // An item left over the limit before a restart keeps its due time.
+    override void AfterStoreLoad()
+    {
+        super.AfterStoreLoad();
+
+        #ifdef SERVER
+        int left = LFPG_UnprotectedDrops.Claim(this);
+        if (left < 0)
+            return;
+        LFPG_StartUnprotected(left);
+        string loadMsg = "Unprotected drop restored: ";
+        loadMsg = loadMsg + GetType();
+        loadMsg = loadMsg + " seconds left=" + left.ToString();
+        LFPG_Log.Info(loadMsg);
+        #endif
+    }
 
     // Helper: single furniture predicate shared with the recount.
     protected bool LFPG_IsFurniture()
@@ -166,12 +197,19 @@ modded class ItemBase
         }
         else
         {
+            // Furniture limit reached: the placement stays, like a drop over the limit.
             if (!mgr.CanDeploy(groupID))
             {
-                LFPG_Log.Error("Deploy limit reached for group " + groupID);
-                mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_DEPLOY_LIMIT));
-                mgr.RecordBuildBlocked(playerUID, groupID, "deploy", LFPG_BLOCK_DEPLOY_LIMIT);
-                GetGame().ObjectDelete(this);
+                if (LFPG_DeployTracker.IsTracked(this))
+                    return;
+                LFPG_LeaveUnprotected(pb);
+                mgr.SendErrorToPlayer(identity, pb, "#STR_LFPG_DROP_UNPROTECTED");
+                string placeUnprotLog = "Placement over furniture limit left unprotected for ";
+                placeUnprotLog = placeUnprotLog + playerUID;
+                placeUnprotLog = placeUnprotLog + " (";
+                placeUnprotLog = placeUnprotLog + GetType();
+                placeUnprotLog = placeUnprotLog + ")";
+                LFPG_Log.Info(placeUnprotLog);
                 return;
             }
 
@@ -250,7 +288,12 @@ modded class ItemBase
             // Leaving the ground ends any placement: a stale mark must never skip a later drop.
             m_LFPG_JustPlaced = false;
             // It also ends an over-limit drop: its removal timer must not hit a later placement.
-            m_LFPG_UnprotectedDropMs = 0;
+            if (m_LFPG_UnprotectedDropMs != 0)
+            {
+                m_LFPG_UnprotectedDropMs = 0;
+                LFPG_UnprotectedDrops.Remove(this);
+                LFPG_SetUnprotectedNet(false);
+            }
 
             // BBB/Garden tienen sus propios handlers (y no se pueden "recoger")
             if (!IsInherited(BaseBuildingBase) && !IsInherited(GardenPlot))
@@ -535,17 +578,33 @@ modded class ItemBase
     // Short lifetime (kept through a restart) plus a timer, because the economy does
     // not remove an item while a player stays near it. A lifetime max below the
     // refresh threshold keeps the flag refresh from restoring it.
+    // The due time is also written to LFPG_UnprotectedDrops, so a restart resumes it.
     protected void LFPG_LeaveUnprotected(PlayerBase player)
     {
-        float seconds = LFPG_UNPROTECTED_DROP_SECONDS;
-        SetLifetimeMax(seconds);
-        SetLifetime(seconds);
+        LFPG_StartUnprotected(LFPG_UNPROTECTED_DROP_SECONDS);
+        LFPG_UnprotectedDrops.Add(this, LFPG_UNPROTECTED_DROP_SECONDS);
+    }
+
+    protected void LFPG_StartUnprotected(int seconds)
+    {
+        float lifetime = seconds;
+        SetLifetimeMax(lifetime);
+        SetLifetime(lifetime);
 
         int stamp = GetGame().GetTime();
         if (stamp == 0)
             stamp = 1;
         m_LFPG_UnprotectedDropMs = stamp;
-        GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).CallLater(LFPG_RemoveUnprotectedDrop, LFPG_UNPROTECTED_DROP_SECONDS * 1000, false, this, stamp);
+        LFPG_SetUnprotectedNet(true);
+        GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).CallLater(LFPG_RemoveUnprotectedDrop, seconds * 1000, false, this, stamp);
+    }
+
+    protected void LFPG_SetUnprotectedNet(bool state)
+    {
+        if (m_LFPG_UnprotectedNet == state)
+            return;
+        m_LFPG_UnprotectedNet = state;
+        SetSynchDirty();
     }
 
     // Reject a swap that would leave a listed item on the ground in a foreign territory.
@@ -637,6 +696,7 @@ void LFPG_RemoveUnprotectedDrop(ItemBase item, int stamp)
     string removeMsg = "Unprotected drop removed: ";
     removeMsg = removeMsg + item.GetType();
     LFPG_Log.Info(removeMsg);
+    LFPG_UnprotectedDrops.Remove(item);
     GetGame().ObjectDelete(item);
 }
 

@@ -148,6 +148,42 @@ class LFPG_ClientGroupCache
         return LFPG_IsFurniturePlacementExempt(item, s_FurnitureExcludedTypes);
     }
 
+    // Flag icon next to a target in the own base, as vanilla shows it in the range
+    // of a territory flag. Same scope as the flag refresh: the build radius, the
+    // territory radius for constructions, no excluded types. An item over the
+    // furniture limit gets none. Vehicles have their own rule (ActionTargetsCursor).
+    static bool ShowsBaseFlagIcon(EntityAI ent)
+    {
+        if (!ent)
+            return false;
+        if (!ent.IsRefresherSignalingViable())
+            return false;
+        if (Transport.Cast(ent.GetHierarchyRoot()))
+            return false;
+        if (LFPG_IsFurniturePlacementExempt(ent, s_FurnitureExcludedTypes))
+            return false;
+        ItemBase item = ItemBase.Cast(ent);
+        if (item && item.LFPG_IsUnprotected())
+            return false;
+        return IsInPlacementZone(ent.GetPosition(), ent);
+    }
+
+    // Same icon while placing: off when the placement would be over the limit.
+    static bool ShowsPlacementFlagIcon(EntityAI projected)
+    {
+        if (!projected)
+            return false;
+        if (LFPG_IsFurniturePlacementExempt(projected, s_FurnitureExcludedTypes))
+            return false;
+        if (!IsInPlacementZone(projected.GetPosition(), projected))
+            return false;
+        if (LFPG_IsConstruction(projected))
+            return true;
+        if (projected.IsKindOf("GardenPlot") || IsGreenhouseCached(projected))
+            return CanPlaceGarden();
+        return CanDeploy();
+    }
+
     // Helper centralizado para obtener el UID del jugador local
     static string GetLocalUID()
     {
@@ -343,16 +379,15 @@ class LFPG_ClientGroupCache
             return;
 
         string title = "#STR_LFPG_MOD_NAME";
-        // A line from GetGame().Chat is a game message, and the vanilla chat drops it
-        // when the player turns game messages off in the options. Then nothing would
-        // reach the player, so the toast carries it instead.
+        // The toast always shows: the chat can be hidden in the options, by the
+        // server or by another mod's chat, and then a chat line reaches no one.
+        string icon = "set:dayz_gui image:ui_info";
+        NotificationSystem.AddNotificationExtended(duration, title, msg, icon);
+
+        // In chat mode the line also stays in the chat history.
         bool chatHidden = g_Game.GetProfileOption(EDayZProfilesOptions.GAME_MESSAGES);
         if (s_EnabledNotifications || chatHidden)
-        {
-            string icon = "set:dayz_gui image:ui_info";
-            NotificationSystem.AddNotificationExtended(duration, title, msg, icon);
             return;
-        }
 
         string line = "[" + Widget.TranslateString(title) + "] ";
         line = line + Widget.TranslateString(msg);

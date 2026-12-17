@@ -142,16 +142,12 @@ modded class Hologram
                 useGardenLimit = true;
             }
 
+            // Over the furniture limit the placement goes ahead unprotected; the
+            // flag icon of the placement widget stays off (LFPG_ModdedItemActionsWidget).
             if (useGardenLimit)
             {
                 if (!LFPG_ClientGroupCache.CanPlaceGarden())
                     blockReason = LFPG_BLOCK_GARDEN_LIMIT;
-            }
-            else if (!LFPG_IsConstruction(m_Parent))
-            {
-                // Constructions take no furniture slot.
-                if (!LFPG_ClientGroupCache.CanDeploy())
-                    blockReason = LFPG_BLOCK_DEPLOY_LIMIT;
             }
         }
 
