@@ -1,7 +1,8 @@
 // ============================================================================
 // LFPG_ActionUpgradeT3.c - 4_World/actions
 // Upgrade T2 -> T3: Pickaxe + 3 WoodenLogs + 1 Rope + 60 Nails + 10 Stones
-// + 4 MetalPlatePieces + vanilla flag (LFPG_ActionGuards.HasT3UpgradeMaterials);
+// + 4 trozos de chapa (slot LFPG_FlagPlatePieces, mod SurvivorStorage)
+// + vanilla flag (LFPG_ActionGuards.HasT3UpgradeMaterials);
 // the flag moves to the T3 (UpgradeFlag)
 // ContinuousDefaultActionInput (left click with the tool in hands), as vanilla
 // ActionBuildPart (actionbuildpart.c / actioncontinuousbase.c:179-182)

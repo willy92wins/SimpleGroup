@@ -66,10 +66,12 @@ class CfgSlots
         ghostIcon = "set:dayz_inventory image:stones";
         stackMax = 10;
     };
+    // Trozos de chapa del mod SurvivorStorage: su MetalPlatePieces declara este
+    // inventorySlot y la mejora T2->T3 consume 4.
     class Slot_LFPG_FlagPlatePieces
     {
         name = "LFPG_FlagPlatePieces";
-        displayName = "$STR_LFPG_METALPLATEPIECES";
+        displayName = "$STR_LFPG_FLAGPLATEPIECES";
         ghostIcon = "set:dayz_inventory image:cat_common_cargo";
         stackMax = 4;
     };
@@ -94,8 +96,7 @@ class CfgPatches
             "LFPG_Flag_T1",
             "LFPG_Flag_T2",
             "LFPG_Flag_T3",
-            "LFPG_Flag_T3_Electric",
-            "LFPG_MetalPlatePieces"
+            "LFPG_Flag_T3_Electric"
         };
         weapons[] = {};
         requiredVersion = 0.1;
@@ -106,7 +107,6 @@ class CfgPatches
             "DZ_Gear_Camping",
             "DZ_Gear_Consumables",
             "DZ_Gear_Crafting",
-            "DZ_Gear_Tools",
             "DZ_Vehicles_Parts",
             "DF_Scripts"
         };
@@ -170,47 +170,6 @@ class CfgVehicles
         hiddenSelections[] = {"T1_Rag"};
         hiddenSelectionsTextures[] = {"DZ\gear\consumables\data\rag_co.paa"};
         hiddenSelectionsMaterials[] = {"DZ\gear\consumables\data\rags_bandages.rvmat"};
-    };
-
-    // ========================================================================
-    // LFPG_MetalPlatePieces — trozos de chapa (MetalPlate cortada con sierra)
-    // ========================================================================
-    class LFPG_MetalPlatePieces: Inventory_Base
-    {
-        scope = 2;
-        displayName = "$STR_LFPG_METALPLATEPIECES";
-        descriptionShort = "$STR_LFPG_METALPLATEPIECES_DESC";
-        model = "\\SimpleGroup\\data\\MetalPlatePieces\\metal_plate_pieces.p3d";
-        rotationFlags = 34;
-        weight = 150;
-        itemSize[] = {5,3};
-        canBeSplit = 1;
-        varQuantityInit = 6;
-        varQuantityMin = 0;
-        varQuantityMax = 8;
-        varQuantityDestroyOnMin = 1;
-        varStackMax = 8;
-        inventorySlot[] = {"LFPG_FlagPlatePieces"};
-        simpleHiddenSelections[] = {"piece_01", "piece_02", "piece_03", "piece_04", "piece_05", "piece_06", "piece_07", "piece_08"};
-        class DamageSystem
-        {
-            class GlobalHealth
-            {
-                class Health
-                {
-                    hitpoints = 100;
-                    healthLevels[] =
-                    {
-                        {1, {"dz\\gear\\consumables\\data\\metalsheets.rvmat"}},
-                        {0.69999999, {"dz\\gear\\consumables\\data\\metalsheets.rvmat"}},
-                        {0.5, {"dz\\gear\\consumables\\data\\metalsheets_damage.rvmat"}},
-                        {0.30000001, {"dz\\gear\\consumables\\data\\metalsheets_damage.rvmat"}},
-                        {0, {"dz\\gear\\consumables\\data\\metalsheets_destruct.rvmat"}}
-                    };
-                };
-            };
-        };
-        soundImpactType = "metal";
     };
 
     // ========================================================================
@@ -299,7 +258,7 @@ class CfgVehicles
 
     // ========================================================================
     // LFPG_Flag_T2 — Tier 2
-    // Slots custom para upgrade a T3: 3 WoodenLog + 1 Rope + 60 Nail + 10 Stone + 4 MetalPlatePieces
+    // Slots custom para upgrade a T3: 3 WoodenLog + 1 Rope + 60 Nail + 10 Stone + 4 trozos de chapa (SurvivorStorage)
     // Material_FPole_Flag: vanilla flag (any Flag_Base), required by the upgrade
     // to T3 and moved to the T3 by it; not drawn on the T2 model.
     // ========================================================================
