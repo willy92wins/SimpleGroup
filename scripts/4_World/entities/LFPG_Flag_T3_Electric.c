@@ -296,6 +296,25 @@ class LFPG_Flag_T3_Electric extends LFPG_Flag_T3
         }
         UpdatePowerState();
         #endif
+
+        #ifdef LFPowerGrid
+        #ifdef SERVER
+        // EEInit may have registered a provisional id before OnStoreLoad restored
+        // the persisted one; old saves can also hold 0:0.
+        if (m_DeviceIdLow == 0 && m_DeviceIdHigh == 0)
+        {
+            int genLow = 0;
+            int genHigh = 0;
+            LFPG_Util.GenerateDeviceId(genLow, genHigh);
+            m_DeviceIdLow = genLow;
+            m_DeviceIdHigh = genHigh;
+            SetSynchDirty();
+        }
+        #endif
+        // Reconcile the registry with the loaded id instead of keeping the one
+        // registered by EEInit.
+        LFPG_TryRegister();
+        #endif
     }
 
     // ========================================================================
@@ -474,7 +493,13 @@ class LFPG_Flag_T3_Electric extends LFPG_Flag_T3
 
     bool LFPG_IsPowered()
     {
-        return IsPowered();
+        // Local battery/grid fields are not populated on the client; it reads the
+        // combined state replicated in m_IsPoweredNet.
+        bool powered = m_IsPoweredNet;
+        #ifdef SERVER
+        powered = IsPowered();
+        #endif
+        return powered;
     }
 
     bool LFPG_GetOverloaded()
