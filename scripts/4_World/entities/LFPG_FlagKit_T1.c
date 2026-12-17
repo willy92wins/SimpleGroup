@@ -134,7 +134,7 @@ class LFPG_FlagKit_T1 extends ItemBase
 
         string playerUID = identity.GetPlainId();
         string tempName = LFPG_GroupData.GenerateTempName(playerUID);
-        string groupID = mgr.CreateGroup(playerUID, identity.GetName(), tempName, flag);
+        string groupID = mgr.CreateGroup(playerUID, identity.GetName(), tempName, flag, true);
         if (groupID == "")
         {
             flag.SetSkipDissolveOnDelete();

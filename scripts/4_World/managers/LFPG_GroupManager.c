@@ -2317,8 +2317,10 @@ class LFPG_GroupManager
     // GROUP CRUD OPERATIONS
     // ========================================================================
 
-    // Crear grupo: jugador sin grupo coloca bandera
-    string CreateGroup(string playerUID, string playerName, string groupName, LFPG_FlagBase flag)
+    // Crear grupo: jugador sin grupo coloca bandera o reclama una abandonada.
+    // freshPlacement: true solo cuando la bandera acaba de colocarse (kit T1); una
+    // reclamacion (RegisterTerritory) lo deja en false para no rellenar su tiempo.
+    string CreateGroup(string playerUID, string playerName, string groupName, LFPG_FlagBase flag, bool freshPlacement = false)
     {
         if (!CanMutateGroups())
             return "";
@@ -2386,9 +2388,12 @@ class LFPG_GroupManager
         // Establecer SyncVar de acciones habilitadas segun config del tier
         flag.InitFlagActionsEnabled();
 
-        // Auto-raise: toda bandera recien creada empieza completamente subida.
-        // Decae con el tiempo segun la duracion del tier.
-        flag.SetFullyRaised();
+        // Auto-raise: una bandera recien colocada empieza completamente subida.
+        // Decae con el tiempo segun la duracion del tier. Con m_LowTierFlagFixed = 1
+        // reclamar una bandera abandonada (T1/T2) no la rellena; con 0 se mantiene
+        // el comportamiento historico de izarla tambien al reclamar.
+        if (freshPlacement || !m_Config || m_Config.m_LowTierFlagFixed != 1)
+            flag.SetFullyRaised();
 
         // Persistir
         RequestSave();

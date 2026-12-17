@@ -105,9 +105,19 @@ class LFPG_FlagBase extends ItemBase
     {
         super.EEInit();
         #ifdef SERVER
-        // Also covers flags spawned outside CreateGroup/AfterStoreLoad (e.g. admin
-        // spawn): with m_LowTierFlagFixed = 1 a low tier never offers Raise/Lower.
-        InitFlagActionsEnabled();
+        // Also covers low-tier flags spawned outside CreateGroup/AfterStoreLoad
+        // (e.g. admin spawn): with m_LowTierFlagFixed = 1 they never offer
+        // Raise/Lower. Only the low tiers are touched, so T3 and the option at 0
+        // keep the historical initial SyncVar value until AfterStoreLoad/CreateGroup.
+        if (GetTier() <= 2)
+        {
+            LFPG_TerritoryConfig lowTierCfg = GetTerritoryConfig();
+            if (lowTierCfg && lowTierCfg.m_LowTierFlagFixed == 1)
+            {
+                m_FlagActionsEnabledNet = false;
+                SetSynchDirty();
+            }
+        }
         #endif
     }
 
