@@ -184,6 +184,11 @@ class LFPG_ActionDestroyFlag extends ActionContinuousBase
         // on a T2) and, on the T2, the T1 -> T2 upgrade materials. They are created once,
         // server side, after the leader/group guards above passed, and the flag is deleted
         // in this same call.
+        // The Rag is the cloth that always falls on both tiers: T1 draws its rag as a mesh of
+        // the model (docs/T1-MODELS.md:46) and consumes one Rag in its kit recipe, and the T2
+        // keeps that same Rag. A vanilla Flag_Base in Material_FPole_Flag only exists when the
+        // player attached one (T1 has no such slot, config.cpp:242-247; the T2 slot,
+        // config.cpp:282, is empty until then), so it falls whenever attached via the loop above.
         vector dropBase = flag.GetPosition();
         int dropIndex = 0;
         DropMaterial(LFPG_ActionGuards.T1_KIT_STICK_CLASS, LFPG_ActionGuards.T1_KIT_STICK_COUNT, false, dropBase, dropIndex, groupID);
@@ -207,7 +212,9 @@ class LFPG_ActionDestroyFlag extends ActionContinuousBase
     }
 
     // Unlocks every attachment slot of the flag and drops whatever is in it next to the
-    // flag. A failed drop is logged and the remaining slots are still processed.
+    // flag: the vanilla flag (Material_FPole_Flag) when one is attached, and any upgrade
+    // material still stored in a slot. A failed drop is logged and the remaining slots are
+    // still processed.
     protected void DropFlagAttachments(LFPG_FlagBase flag, string groupID)
     {
         if (!flag)
