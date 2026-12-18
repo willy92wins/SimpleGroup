@@ -21,11 +21,12 @@ class LFPG_CraftFlagKitT1 extends RecipeBase
 
         m_MinDamageIngredient[1] = -1;
         m_MaxDamageIngredient[1] = 3;
-        m_MinQuantityIngredient[1] = 1;
+        m_MinQuantityIngredient[1] = LFPG_ActionGuards.T1_KIT_RAG_COUNT;
         m_MaxQuantityIngredient[1] = -1;
 
         // Ingrediente 0: LongWoodenStick (se destruye)
-        InsertIngredient(0, "LongWoodenStick");
+        InsertIngredient(0, LFPG_ActionGuards.T1_KIT_STICK_CLASS);
+        m_MinQuantityIngredient[0] = LFPG_ActionGuards.T1_KIT_STICK_COUNT;
 
         m_IngredientAddHealth[0] = 0;
         m_IngredientSetHealth[0] = -1;
@@ -34,11 +35,11 @@ class LFPG_CraftFlagKitT1 extends RecipeBase
         m_IngredientUseSoftSkills[0] = false;
 
         // Ingrediente 1: Rag (consume 1)
-        InsertIngredient(1, "Rag");
+        InsertIngredient(1, LFPG_ActionGuards.T1_KIT_RAG_CLASS);
 
         m_IngredientAddHealth[1] = 0;
         m_IngredientSetHealth[1] = -1;
-        m_IngredientAddQuantity[1] = -1;
+        m_IngredientAddQuantity[1] = -LFPG_ActionGuards.T1_KIT_RAG_COUNT;
         m_IngredientDestroy[1] = false;
         m_IngredientUseSoftSkills[1] = false;
 

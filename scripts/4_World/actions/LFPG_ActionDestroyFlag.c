@@ -1,6 +1,9 @@
 // ============================================================================
 // LFPG_ActionDestroyFlag.c - 4_World/actions
-// Accion: lider destruye la bandera con hatchet -> disuelve grupo
+// Accion: lider desmonta la bandera T1/T2 con hachuela -> disuelve grupo
+// y suelta al suelo la tela, todo lo que hubiera en sus huecos y los
+// materiales de la receta (T1: kit; T2: kit + mejora T1->T2).
+// La T3 no se puede desmontar con hachuela (ni cliente ni servidor).
 // FIX 3: Client usa Cache
 // ============================================================================
 
@@ -69,6 +72,12 @@ class LFPG_ActionDestroyFlag extends ActionContinuousBase
         if (!flag)
             return false;
 
+        // T3 is no longer destroyed with a hatchet: only T1 and T2 can be dismantled.
+        // Checked before the client/server split so the action is not offered on a T3
+        // on either side, and OnFinishProgressServer re-runs this guard on the server.
+        if (flag.GetTier() > 2)
+            return false;
+
         // Necesita Hatchet/Axe en manos (ambos lados) — FIX M-14 via ToolMatcher
         EntityAI itemInHands = player.GetHumanInventory().GetEntityInHands();
         if (!itemInHands)
@@ -134,6 +143,8 @@ class LFPG_ActionDestroyFlag extends ActionContinuousBase
         LFPG_FlagBase flag = LFPG_FlagBase.Cast(action_data.m_Target.GetObject());
         if (!flag)
             return;
+        if (flag.GetTier() > 2)
+            return;
 
         PlayerBase player = action_data.m_Player;
         if (!player)
@@ -162,24 +173,123 @@ class LFPG_ActionDestroyFlag extends ActionContinuousBase
         else
             mgr.ReleaseUnregisteredFlag(flag);
 
-        // The vanilla flag (Material_FPole_Flag) drops next to the pole instead of being deleted
-        // with it; battery and upgrade materials still go with the pole. The T3 locks that slot
-        // while the flag is raised, so the lock is lifted for the drop.
-        string bannerSlotName = "Material_FPole_Flag";
-        int bannerSlot = InventorySlots.GetSlotIdFromString(bannerSlotName);
-        EntityAI banner = flag.GetInventory().FindAttachment(bannerSlot);
-        if (banner)
+        int tier = flag.GetTier();
+
+        // Everything in any slot goes to the ground instead of with the pole: the vanilla
+        // flag (Material_FPole_Flag) and any upgrade material still attached. The T3 locks
+        // that slot while the flag is raised, so every slot is unlocked before its drop.
+        DropFlagAttachments(flag, groupID);
+
+        // The materials spent on the flag come back next to it: the T1 kit (also present
+        // on a T2) and, on the T2, the T1 -> T2 upgrade materials. They are created once,
+        // server side, after the leader/group guards above passed, and the flag is deleted
+        // in this same call.
+        vector dropBase = flag.GetPosition();
+        int dropIndex = 0;
+        DropMaterial(LFPG_ActionGuards.T1_KIT_STICK_CLASS, LFPG_ActionGuards.T1_KIT_STICK_COUNT, false, dropBase, dropIndex, groupID);
+        dropIndex = dropIndex + 1;
+        DropMaterial(LFPG_ActionGuards.T1_KIT_RAG_CLASS, LFPG_ActionGuards.T1_KIT_RAG_COUNT, false, dropBase, dropIndex, groupID);
+        dropIndex = dropIndex + 1;
+        if (tier == 2)
         {
-            flag.GetInventory().SetSlotLock(bannerSlot, false);
-            if (!flag.GetInventory().DropEntity(InventoryMode.SERVER, flag, banner))
-            {
-                string dropErr = "DestroyFlag: could not drop the flag, deleted with the pole, group=";
-                dropErr = dropErr + groupID;
-                LFPG_Log.Error(dropErr);
-            }
+            // WoodenPlank (varStackMax=10) and Nail (varQuantityMax=99) are stackable: one
+            // object carries the whole amount through SetQuantity.
+            DropMaterial(LFPG_ActionGuards.T2_RECIPE_LOG_CLASS, LFPG_ActionGuards.T2_RECIPE_LOG_COUNT, false, dropBase, dropIndex, groupID);
+            dropIndex = dropIndex + 1;
+            DropMaterial(LFPG_ActionGuards.T2_RECIPE_PLANKS_CLASS, LFPG_ActionGuards.T2_RECIPE_PLANKS_COUNT, true, dropBase, dropIndex, groupID);
+            dropIndex = dropIndex + 1;
+            DropMaterial(LFPG_ActionGuards.T2_RECIPE_NAILS_CLASS, LFPG_ActionGuards.T2_RECIPE_NAILS_COUNT, true, dropBase, dropIndex, groupID);
+            dropIndex = dropIndex + 1;
         }
 
         flag.SetSkipDissolveOnDelete();
         GetGame().ObjectDelete(flag);
+    }
+
+    // Unlocks every attachment slot of the flag and drops whatever is in it next to the
+    // flag. A failed drop is logged and the remaining slots are still processed.
+    protected void DropFlagAttachments(LFPG_FlagBase flag, string groupID)
+    {
+        if (!flag)
+            return;
+        GameInventory inv = flag.GetInventory();
+        if (!inv)
+            return;
+
+        int slotCount = inv.GetAttachmentSlotsCount();
+        for (int i = 0; i < slotCount; i++)
+        {
+            int slotId = inv.GetAttachmentSlotId(i);
+            EntityAI attachment = inv.FindAttachment(slotId);
+            if (!attachment)
+                continue;
+
+            // Same unlock the banner drop did for the T3 (LFPG_Flag_T3.c:53-55).
+            inv.SetSlotLock(slotId, false);
+            if (!inv.DropEntity(InventoryMode.SERVER, flag, attachment))
+            {
+                string dropErr = "DismantleFlag: could not drop ";
+                dropErr = dropErr + attachment.GetType();
+                dropErr = dropErr + " from slot ";
+                dropErr = dropErr + InventorySlots.GetSlotName(slotId);
+                dropErr = dropErr + ", group=";
+                dropErr = dropErr + groupID;
+                LFPG_Log.Error(dropErr);
+            }
+        }
+    }
+
+    // Creates the amount of one recipe material on the ground next to the flag, following
+    // the vanilla construction drop (constructionbase.c:1484-1496): ECE_PLACE_ON_SURFACE at
+    // a ring offset, then SetQuantity and PlaceOnSurface. Stackable classes carry the whole
+    // count in one object; any other class gets one object per unit. A failed creation is
+    // logged and does not stop the remaining objects/materials.
+    protected void DropMaterial(string className, int count, bool stackable, vector basePos, int dropIndex, string groupID)
+    {
+        if (count <= 0)
+            return;
+
+        float radius = 0.45;
+        float angle = dropIndex * 45.0 * Math.DEG2RAD;
+        vector pos;
+
+        if (stackable)
+        {
+            pos = basePos + Vector(Math.Cos(angle) * radius, 0, Math.Sin(angle) * radius);
+            ItemBase stack = ItemBase.Cast(GetGame().CreateObjectEx(className, pos, ECE_PLACE_ON_SURFACE));
+            if (!stack)
+            {
+                LogMaterialDropError(className, groupID);
+                return;
+            }
+            stack.SetQuantity(count);
+            stack.PlaceOnSurface();
+            return;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            pos = basePos + Vector(Math.Cos(angle) * (radius + 0.35 * i), 0, Math.Sin(angle) * (radius + 0.35 * i));
+            ItemBase unit = ItemBase.Cast(GetGame().CreateObjectEx(className, pos, ECE_PLACE_ON_SURFACE));
+            if (!unit)
+            {
+                LogMaterialDropError(className, groupID);
+                continue;
+            }
+            // Rag spawns with a full stack of 6 (P:/DZ/gear/consumables/config.cpp:517-519):
+            // one unit has to be set explicitly.
+            if (unit.HasQuantity())
+                unit.SetQuantity(1);
+            unit.PlaceOnSurface();
+        }
+    }
+
+    protected void LogMaterialDropError(string className, string groupID)
+    {
+        string err = "DismantleFlag: could not create ";
+        err = err + className;
+        err = err + ", group=";
+        err = err + groupID;
+        LFPG_Log.Error(err);
     }
 };
