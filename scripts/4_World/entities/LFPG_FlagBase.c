@@ -49,6 +49,9 @@ class LFPG_FlagBase extends ItemBase
     // AUDIT #10 L1-F05: estado calculado sin config, pendiente de rehacer.
     protected bool m_ConfigReinitQueued;
     protected bool m_FullRaisePendingConfig;
+    // The first phase this entity applies (placement, streaming in) is set at
+    // once; later changes animate. The T1 model starts down (initPhase 1).
+    protected bool m_AnimPhaseApplied;
     protected bool m_GroupLifetimeLogged;
     protected bool m_FailedLoadLifetimeLogged;
     // Filled by OnStoreLoad. Copied onto the live fields in AfterStoreLoad,
@@ -571,6 +574,14 @@ class LFPG_FlagBase extends ItemBase
 
         float vanillaPhase = 1.0 - raiseProgress;
         string animName = "flag_mast";
+        if (!m_AnimPhaseApplied)
+        {
+            // A flag placed raised appears at the top instead of climbing up from
+            // its model's initial phase.
+            m_AnimPhaseApplied = true;
+            SetAnimationPhaseNow(animName, vanillaPhase);
+            return;
+        }
         SetAnimationPhase(animName, vanillaPhase);
     }
 

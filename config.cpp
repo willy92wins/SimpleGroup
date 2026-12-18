@@ -72,7 +72,8 @@ class CfgSlots
     {
         name = "LFPG_FlagPlatePieces";
         displayName = "$STR_LFPG_FLAGPLATEPIECES";
-        ghostIcon = "set:dayz_inventory image:cat_common_cargo";
+        // Same icon as the vanilla MetalPlate slots (dayz_inventory.imageset "plates").
+        ghostIcon = "set:dayz_inventory image:plates";
         stackMax = 4;
     };
     // Electric T3 power slot (drawn by ProxyLFPG_FlagBattery, CfgNonAIVehicles below)
