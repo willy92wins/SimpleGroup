@@ -379,15 +379,16 @@ class LFPG_ClientGroupCache
             return;
 
         string title = "#STR_LFPG_MOD_NAME";
-        // The toast always shows: the chat can be hidden in the options, by the
-        // server or by another mod's chat, and then a chat line reaches no one.
-        string icon = "set:dayz_gui image:ui_info";
-        NotificationSystem.AddNotificationExtended(duration, title, msg, icon);
-
-        // In chat mode the line also stays in the chat history.
+        // Chat is the normal channel. A dropdown notification is used only when
+        // the admin enables notifications (EnabledNotifications == 1) or when
+        // the player hid game messages, where chat reaches no one. Never both.
         bool chatHidden = g_Game.GetProfileOption(EDayZProfilesOptions.GAME_MESSAGES);
         if (s_EnabledNotifications || chatHidden)
+        {
+            string icon = "set:dayz_gui image:ui_info";
+            NotificationSystem.AddNotificationExtended(duration, title, msg, icon);
             return;
+        }
 
         string line = "[" + Widget.TranslateString(title) + "] ";
         line = line + Widget.TranslateString(msg);
