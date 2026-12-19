@@ -79,6 +79,9 @@ class LFPG_MemberRowController extends ViewController
 
         string prevLeaderTag = LeaderTag;
         string prevMemberName = MemberName;
+        bool prevIsAdmin = m_IsAdmin;
+        bool prevLocalIsLeader = m_LocalIsLeader;
+        bool prevLocalIsAdmin = m_LocalIsAdmin;
 
         m_MemberUID = uid;
         m_IsLeader = isLeader;
@@ -184,7 +187,12 @@ class LFPG_MemberRowController extends ViewController
         m_IsOnline = isOnline;
 
         // A recycled row or a hidden action must not keep a pending confirm.
-        bool resetActions = !sameMember;
+        // A rank or local-role change also cancels armed confirms: a pending
+        // "Remove admin" must not turn into GRANT_ADMIN after a sync changes
+        // m_IsAdmin.
+        bool resetActions = !sameMember || (m_IsAdmin != prevIsAdmin)
+            || (m_LocalIsLeader != prevLocalIsLeader)
+            || (m_LocalIsAdmin != prevLocalIsAdmin);
         if (!showButtons)
         {
             if (m_KickConfirmUntil > 0 || m_TransferConfirmUntil > 0 || m_AdminConfirmUntil > 0 || m_KickHover || m_TransferHover || m_AdminHover)
