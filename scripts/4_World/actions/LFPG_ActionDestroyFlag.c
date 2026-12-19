@@ -1,6 +1,6 @@
 // ============================================================================
 // LFPG_ActionDestroyFlag.c - 4_World/actions
-// Accion: lider desmonta la bandera T1/T2 con hachuela -> disuelve grupo
+// Accion: cualquier jugador desmonta la bandera T1/T2 con hachuela -> disuelve grupo
 // y suelta al suelo la tela, todo lo que hubiera en sus huecos y los
 // materiales de la receta (T1: kit; T2: kit + mejora T1->T2).
 // La T3 no se puede desmontar con hachuela (ni cliente ni servidor).
@@ -88,42 +88,20 @@ class LFPG_ActionDestroyFlag extends ActionContinuousBase
         if (!LFPG_IsHatchet(itemInHands))
             return false;
 
-        // FIX 3: Client-side usa SOLO el cache
+        // Any player with a hatchet can dismantle a T1 or T2, whoever placed it and
+        // whatever group it belongs to (owner decision 2026-12-19).
         if (!GetGame().IsDedicatedServer())
-        {
-            if (!LFPG_ClientGroupCache.HasGroup())
-                return false;
-
-            if (!LFPG_ClientGroupCache.IsLeader())
-                return false;
-
-            if (!LFPG_ClientGroupCache.IsFlagAtPosition(flag.GetPosition()))
-                return false;
-
             return true;
-        }
 
         // Server-side
         if (!LFPG_ActionGuards.IsPlayerNearTarget(player, targetObj))
             return false;
 
-        if (!flag.HasGroup())
+        if (!player.GetIdentity())
             return false;
 
-        PlayerIdentity identity = player.GetIdentity();
-        if (!identity)
-            return false;
-
-        string playerUID = identity.GetPlainId();
         LFPG_GroupManager mgr = LFPG_GroupManager.Get();
         if (!mgr || !mgr.CanMutateGroups())
-            return false;
-
-        LFPG_GroupData group = mgr.GetGroupByPlayer(playerUID);
-        if (!group || !group.IsLeader(playerUID))
-            return false;
-
-        if (group.m_GroupID != flag.GetGroupID())
             return false;
 
         return true;
@@ -159,19 +137,21 @@ class LFPG_ActionDestroyFlag extends ActionContinuousBase
         if (!mgr)
             return;
 
+        // The flag's own group dissolves, whoever dismantles it. Dismantling a duplicate
+        // or an unregistered flag must never dissolve the real flag's group.
         string groupID = flag.GetGroupID();
-        LFPG_GroupData group = mgr.GetGroupByPlayer(playerUID);
-        if (!group || !group.IsLeader(playerUID))
-            return;
-
-        if (group.m_GroupID != groupID)
-            return;
-
-        // Destroying a duplicate must never dissolve the real flag's group.
-        if (mgr.GetGroupFlag(groupID) == flag)
-            mgr.DissolveGroup(groupID, LFPG_DISSOLVE_LEADER_DESTROY);
+        if (groupID != "" && mgr.GetGroupFlag(groupID) == flag)
+        {
+            int reason = LFPG_DISSOLVE_FLAG_DELETED;
+            LFPG_GroupData group = mgr.GetGroupByPlayer(playerUID);
+            if (group && group.m_GroupID == groupID && group.IsLeader(playerUID))
+                reason = LFPG_DISSOLVE_LEADER_DESTROY;
+            mgr.DissolveGroup(groupID, reason);
+        }
         else
+        {
             mgr.ReleaseUnregisteredFlag(flag);
+        }
 
         int tier = flag.GetTier();
 
