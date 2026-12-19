@@ -59,6 +59,11 @@ class LFPG_ClientGroupCache
     static ref array<string> s_UnrestrictedTypes;    // lista B: sin restriccion alguna
     static bool s_PlacementRulesReceived;
     protected static bool s_EnabledNotifications;
+    // Notification mode arrives with the placement rules (or an error RPC).
+    // Until then it is unknown, not 0: local notices are queued and flushed.
+    protected static bool s_NotificationModeKnown;
+    protected static ref array<string> s_PendingMessages;
+    protected static ref array<float> s_PendingDurations;
     static ref array<string> s_FurnitureExcludedTypes;
 
     // Item names para tooltip UI (solo desde full sync)
@@ -72,6 +77,9 @@ class LFPG_ClientGroupCache
     {
         s_PlacementRulesReceived = false;
         s_EnabledNotifications = false;
+        s_NotificationModeKnown = false;
+        s_PendingMessages = new array<string>;
+        s_PendingDurations = new array<float>;
         s_FurnitureExcludedTypes = new array<string>;
         s_NoBaseRequiredTypes = new array<string>;
         s_UnrestrictedTypes = new array<string>;
@@ -378,6 +386,22 @@ class LFPG_ClientGroupCache
         if (msg == "" || GetGame().IsDedicatedServer())
             return;
 
+        if (!s_NotificationModeKnown)
+        {
+            // The rules/mode sync may be delayed (m_PlayerSyncDelayMs). Queue
+            // local notices instead of guessing the channel; flush once known.
+            if (!s_PendingMessages)
+                s_PendingMessages = new array<string>;
+            if (!s_PendingDurations)
+                s_PendingDurations = new array<float>;
+            if (s_PendingMessages.Count() < 32)
+            {
+                s_PendingMessages.Insert(msg);
+                s_PendingDurations.Insert(duration);
+            }
+            return;
+        }
+
         string title = "#STR_LFPG_MOD_NAME";
         // Chat is the normal channel. A dropdown notification is used only when
         // the admin enables notifications (EnabledNotifications == 1) or when
@@ -393,6 +417,17 @@ class LFPG_ClientGroupCache
         string line = "[" + Widget.TranslateString(title) + "] ";
         line = line + Widget.TranslateString(msg);
         GetGame().Chat(line, "colorAction");
+    }
+
+    protected static void FlushPendingMessages()
+    {
+        if (!s_PendingMessages || !s_PendingDurations)
+            return;
+        int count = s_PendingMessages.Count();
+        for (int i = 0; i < count; i = i + 1)
+            ShowMessage(s_PendingMessages[i], s_PendingDurations[i]);
+        s_PendingMessages.Clear();
+        s_PendingDurations.Clear();
     }
 
     static bool CanDeploy()
@@ -561,6 +596,8 @@ class LFPG_ClientGroupCache
         if (!ctx.Read(mode))
             mode = 0;
         s_EnabledNotifications = (mode == 1);
+        s_NotificationModeKnown = true;
+        FlushPendingMessages();
     }
 
     protected static void HandlePlacementRules(ParamsReadContext ctx)
