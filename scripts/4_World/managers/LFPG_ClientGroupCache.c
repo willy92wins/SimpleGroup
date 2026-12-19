@@ -386,6 +386,17 @@ class LFPG_ClientGroupCache
         if (msg == "" || GetGame().IsDedicatedServer())
             return;
 
+        string title = "#STR_LFPG_MOD_NAME";
+        // The player hid game messages: the dropdown is the only channel that
+        // reaches them, whatever EnabledNotifications says or whether the
+        // server mode has arrived yet.
+        bool chatHidden = g_Game.GetProfileOption(EDayZProfilesOptions.GAME_MESSAGES);
+        if (chatHidden)
+        {
+            ShowNotification(title, msg, duration);
+            return;
+        }
+
         if (!s_NotificationModeKnown)
         {
             // The rules/mode sync may be delayed (m_PlayerSyncDelayMs). Queue
@@ -402,21 +413,23 @@ class LFPG_ClientGroupCache
             return;
         }
 
-        string title = "#STR_LFPG_MOD_NAME";
         // Chat is the normal channel. A dropdown notification is used only when
-        // the admin enables notifications (EnabledNotifications == 1) or when
-        // the player hid game messages, where chat reaches no one. Never both.
-        bool chatHidden = g_Game.GetProfileOption(EDayZProfilesOptions.GAME_MESSAGES);
-        if (s_EnabledNotifications || chatHidden)
+        // the admin enables notifications (EnabledNotifications == 1). Never both.
+        if (s_EnabledNotifications)
         {
-            string icon = "set:dayz_gui image:ui_info";
-            NotificationSystem.AddNotificationExtended(duration, title, msg, icon);
+            ShowNotification(title, msg, duration);
             return;
         }
 
         string line = "[" + Widget.TranslateString(title) + "] ";
         line = line + Widget.TranslateString(msg);
         GetGame().Chat(line, "colorAction");
+    }
+
+    protected static void ShowNotification(string title, string msg, float duration)
+    {
+        string icon = "set:dayz_gui image:ui_info";
+        NotificationSystem.AddNotificationExtended(duration, title, msg, icon);
     }
 
     protected static void FlushPendingMessages()
@@ -602,44 +615,57 @@ class LFPG_ClientGroupCache
 
     protected static void HandlePlacementRules(ParamsReadContext ctx)
     {
+        // Parse the whole message even when a list exceeds the storage limit:
+        // the notification mode travels at the end and must not depend on the
+        // lists being accepted.
+        bool listsValid = true;
         int count = 0;
         if (!ctx.Read(count))
             return;
-        if (count < 0 || count > 4096)
+        if (count < 0 || count > 65536)
             return;
+        if (count > 4096)
+            listsValid = false;
         array<string> received = new array<string>;
         for (int i = 0; i < count; i = i + 1)
         {
             string typeName = "";
             if (!ctx.Read(typeName))
                 return;
-            received.Insert(typeName);
+            if (listsValid)
+                received.Insert(typeName);
         }
         int noBaseCount = 0;
         if (!ctx.Read(noBaseCount))
             return;
-        if (noBaseCount < 0 || noBaseCount > 4096)
+        if (noBaseCount < 0 || noBaseCount > 65536)
             return;
+        if (noBaseCount > 4096)
+            listsValid = false;
         array<string> noBaseTypes = new array<string>;
         for (int n = 0; n < noBaseCount; n = n + 1)
         {
             string noBaseType = "";
             if (!ctx.Read(noBaseType))
                 return;
-            noBaseTypes.Insert(noBaseType);
+            if (listsValid)
+                noBaseTypes.Insert(noBaseType);
         }
         int unrestrictedCount = 0;
         if (!ctx.Read(unrestrictedCount))
             return;
-        if (unrestrictedCount < 0 || unrestrictedCount > 4096)
+        if (unrestrictedCount < 0 || unrestrictedCount > 65536)
             return;
+        if (unrestrictedCount > 4096)
+            listsValid = false;
         array<string> unrestrictedTypes = new array<string>;
         for (int u = 0; u < unrestrictedCount; u = u + 1)
         {
             string unrestrictedType = "";
             if (!ctx.Read(unrestrictedType))
                 return;
-            unrestrictedTypes.Insert(unrestrictedType);
+            if (listsValid)
+                unrestrictedTypes.Insert(unrestrictedType);
         }
         // Read() alone does not reliably detect EOF in native serializers.
         // Install the three lists only after receiving the complete message.
@@ -649,6 +675,8 @@ class LFPG_ClientGroupCache
         if (endMarker != LFPG_PLACEMENT_RULES_END)
             return;
         ReadNotificationMode(ctx);
+        if (!listsValid)
+            return;
         s_FurnitureExcludedTypes = received;
         s_NoBaseRequiredTypes = noBaseTypes;
         s_UnrestrictedTypes = unrestrictedTypes;
