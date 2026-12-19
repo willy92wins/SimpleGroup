@@ -4,6 +4,8 @@
 // y suelta al suelo la tela, todo lo que hubiera en sus huecos y los
 // materiales de la receta (T1: kit; T2: kit + mejora T1->T2).
 // La T3 no se puede desmontar con hachuela (ni cliente ni servidor).
+// Se activa manteniendo pulsado el clic izquierdo con la hachuela en las manos
+// (ContinuousDefaultActionInput), con la animacion vanilla de desmontar.
 // FIX 3: Client usa Cache
 // ============================================================================
 
@@ -20,9 +22,11 @@ class LFPG_ActionDestroyFlag extends ActionContinuousBase
     void LFPG_ActionDestroyFlag()
     {
         m_CallbackClass = LFPG_ActionDestroyFlagCB;
-        m_CommandUID = DayZPlayerConstants.CMD_ACTIONFB_INTERACT;
+        // Same full-body dismantle animation vanilla uses for an axe in
+        // ActionDismantlePart (actiondismantlepart.c:28-30,136-144).
+        m_CommandUID = DayZPlayerConstants.CMD_ACTIONFB_DISASSEMBLE;
         m_FullBody = true;
-        m_StanceMask = DayZPlayerConstants.STANCEMASK_ERECT | DayZPlayerConstants.STANCEMASK_CROUCH;
+        m_StanceMask = DayZPlayerConstants.STANCEMASK_ERECT;
         string text = "#STR_LFPG_ACTION_DESTROY_FLAG";
         m_Text = text;
     }
@@ -40,7 +44,21 @@ class LFPG_ActionDestroyFlag extends ActionContinuousBase
 
     override typename GetInputType()
     {
-        return ContinuousInteractActionInput;
+        // Left click with the hatchet in hands, holding it down, like the
+        // vanilla ActionDismantlePart and the LFPG flag upgrades.
+        return ContinuousDefaultActionInput;
+    }
+
+    // Vanilla ActionDismantlePart disables leaning and freelook for the
+    // dismantle animation (actiondismantlepart.c:64-72).
+    override bool CanBeUsedLeaning()
+    {
+        return false;
+    }
+
+    override bool CanBeUsedInFreelook()
+    {
+        return false;
     }
 
     override bool HasTarget()

@@ -975,7 +975,8 @@ class LFPG_FlagBase extends ItemBase
         AddAction(LFPG_ActionLowerFlag);
         AddAction(LFPG_ActionInvite);
         AddAction(LFPG_ActionJoinGroup);
-        AddAction(LFPG_ActionDestroyFlag);
+        // LFPG_ActionDestroyFlag uses ContinuousDefaultActionInput (left click),
+        // so it is registered on PlayerBase like the upgrades (LFPG_ModdedPlayerBase.c).
     }
 
     // ========================================================================

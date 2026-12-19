@@ -6,15 +6,17 @@
 
 modded class PlayerBase
 {
-    // Flag upgrades use ContinuousDefaultActionInput (left click). That input
-    // detects actions from the item in hands and from the player, not from the
-    // target (actioninput.c:611-621); vanilla registers the hands-generic build
-    // action on the player the same way (playerbase.c:1733). Registering them
-    // here covers every tool accepted by LFPG_ToolMatcher (SledgeHammer, Pickaxe
-    // and mod Mallets) without declaring modded classes for mod-only items.
+    // Flag upgrades and dismantling use ContinuousDefaultActionInput (left
+    // click). That input detects actions from the item in hands and from the
+    // player, not from the target (actioninput.c:611-621); vanilla registers the
+    // hands-generic build action on the player the same way (playerbase.c:1733).
+    // Registering them here covers every tool accepted by LFPG_ToolMatcher
+    // (SledgeHammer, Pickaxe, Hatchet/Axe_Base and mod Mallets) without
+    // declaring modded classes for mod-only items.
     override void SetActions(out TInputActionMap InputActionMap)
     {
         super.SetActions(InputActionMap);
+        AddAction(LFPG_ActionDestroyFlag, InputActionMap);
         AddAction(LFPG_ActionUpgradeT2, InputActionMap);
         AddAction(LFPG_ActionUpgradeT3, InputActionMap);
     }
