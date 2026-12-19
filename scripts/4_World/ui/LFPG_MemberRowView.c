@@ -190,9 +190,13 @@ class LFPG_MemberRowController extends ViewController
         // A rank or local-role change also cancels armed confirms: a pending
         // "Remove admin" must not turn into GRANT_ADMIN after a sync changes
         // m_IsAdmin.
-        bool resetActions = !sameMember || (m_IsAdmin != prevIsAdmin)
-            || (m_LocalIsLeader != prevLocalIsLeader)
-            || (m_LocalIsAdmin != prevLocalIsAdmin);
+        bool resetActions = !sameMember;
+        if (m_IsAdmin != prevIsAdmin)
+            resetActions = true;
+        if (m_LocalIsLeader != prevLocalIsLeader)
+            resetActions = true;
+        if (m_LocalIsAdmin != prevLocalIsAdmin)
+            resetActions = true;
         if (!showButtons)
         {
             if (m_KickConfirmUntil > 0 || m_TransferConfirmUntil > 0 || m_AdminConfirmUntil > 0 || m_KickHover || m_TransferHover || m_AdminHover)
