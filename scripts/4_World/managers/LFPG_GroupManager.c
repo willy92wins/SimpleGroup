@@ -3316,8 +3316,13 @@ class LFPG_GroupManager
             return;
 
         // A real name is final. The dialog is only offered while the name is still #TEMP#.
+        // The leader and an admin can have the dialog open at once: the second request
+        // gets OK so its dialog closes; the group sync shows the name already chosen.
         if (!IsTempGroupName(group.m_GroupName))
+        {
+            SendNameResult(sender, flag, LFPG_NAME_OK);
             return;
+        }
 
         // Validar nombre
         int result = ValidateGroupName(newName);

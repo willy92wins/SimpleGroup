@@ -94,8 +94,10 @@ class LFPG_MemberRowController extends ViewController
         {
             LeaderTag = Widget.TranslateString("#STR_LFPG_UI_LEADER");
         }
-        else if (isAdmin)
+        else if (isAdmin && !localIsLeader)
         {
+            // The leader sees the admin rank on the "Remove admin" button of that row;
+            // the tag would sit under the row's buttons (group_member_row.layout:42-161).
             LeaderTag = Widget.TranslateString("#STR_LFPG_UI_ADMIN");
         }
         else
