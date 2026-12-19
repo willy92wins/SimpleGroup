@@ -2639,7 +2639,7 @@ class LFPG_GroupManager
         // Si era el lider Y quedan miembros -> traspasar liderazgo
         if (wasLeader && group.GetMemberCount() > 0)
         {
-            string newLeaderUID = group.GetOldestMemberUID();
+            string newLeaderUID = group.GetNextLeaderUID();
             if (newLeaderUID != "")
             {
                 group.m_LeaderUID = newLeaderUID;
@@ -2652,6 +2652,14 @@ class LFPG_GroupManager
                 {
                     group.m_LeaderUID = first.m_PlayerUID;
                 }
+            }
+            // El nuevo lider pierde el rango admin.
+            int promotedIdx = group.FindMemberIndex(group.m_LeaderUID);
+            if (promotedIdx >= 0)
+            {
+                LFPG_MemberData promoted = group.m_Members[promotedIdx];
+                if (promoted)
+                    promoted.m_IsAdmin = false;
             }
         }
 
@@ -2703,6 +2711,15 @@ class LFPG_GroupManager
         if (!group.IsMember(newLeaderUID))
             return false;
 
+        // Convertirse en lider hace perder el rango admin (antes de cambiar
+        // m_LeaderUID, porque SetAdmin nunca toca al lider actual).
+        int newLeaderIdx = group.FindMemberIndex(newLeaderUID);
+        if (newLeaderIdx >= 0)
+        {
+            LFPG_MemberData newLeaderMember = group.m_Members[newLeaderIdx];
+            if (newLeaderMember)
+                newLeaderMember.m_IsAdmin = false;
+        }
         group.m_LeaderUID = newLeaderUID;
         MarkDirty();
 
@@ -3138,6 +3155,10 @@ class LFPG_GroupManager
             userRpc = true;
         else if (rpcType == LFPG_RPC_C2S_SET_PANEL_NAME)
             userRpc = true;
+        else if (rpcType == LFPG_RPC_C2S_GRANT_ADMIN)
+            userRpc = true;
+        else if (rpcType == LFPG_RPC_C2S_REVOKE_ADMIN)
+            userRpc = true;
 
         if (!userRpc)
             return;
@@ -3242,6 +3263,14 @@ class LFPG_GroupManager
         {
             HandleRequestTransfer(sender, ctx, flag);
         }
+        else if (rpc_type == LFPG_RPC_C2S_GRANT_ADMIN)
+        {
+            HandleRequestSetAdmin(sender, ctx, true);
+        }
+        else if (rpc_type == LFPG_RPC_C2S_REVOKE_ADMIN)
+        {
+            HandleRequestSetAdmin(sender, ctx, false);
+        }
         else if (rpc_type == LFPG_RPC_C2S_REQUEST_GROUP_DATA)
         {
             HandleRequestGroupData(sender, ctx, flag);
@@ -3281,8 +3310,9 @@ class LFPG_GroupManager
         if (!group)
             return;
 
-        // Solo el lider puede renombrar
-        if (!group.IsLeader(senderUID))
+        // Solo el lider o un admin pueden renombrar (el lider conserva la
+        // prioridad; el admin tiene los poderes del lider salvo los reservados).
+        if (!group.IsLeader(senderUID) && !group.IsAdmin(senderUID))
             return;
 
         // A real name is final. The dialog is only offered while the name is still #TEMP#.
@@ -3332,18 +3362,74 @@ class LFPG_GroupManager
             return;
 
         LFPG_GroupData group = m_Groups.Get(groupID);
-        if (!group || !group.IsLeader(senderUID))
+        if (!group)
+            return;
+
+        bool senderIsLeader = group.IsLeader(senderUID);
+        if (!senderIsLeader && !group.IsAdmin(senderUID))
             return;
 
         string targetUID = "";
         if (!ctx.Read(targetUID))
+            return;
+        if (targetUID == "")
             return;
 
         // No puedes kickearte a ti mismo
         if (targetUID == senderUID)
             return;
 
+        if (!group.IsMember(targetUID))
+            return;
+
+        // Un admin no puede echar al lider ni a otro admin.
+        if (!senderIsLeader)
+        {
+            if (group.IsLeader(targetUID))
+                return;
+            if (group.IsAdmin(targetUID))
+                return;
+        }
+
         RemoveMember(groupID, targetUID);
+    }
+
+    // Dar o quitar admin. Solo el lider del grupo; fail-closed en todo lo demas.
+    protected void HandleRequestSetAdmin(PlayerIdentity sender, ParamsReadContext ctx, bool admin)
+    {
+        string senderUID = sender.GetPlainId();
+        if (senderUID == "")
+            return;
+        string groupID = GetPlayerGroupID(senderUID);
+        if (groupID == "")
+            return;
+
+        LFPG_GroupData group = m_Groups.Get(groupID);
+        if (!group || !group.IsLeader(senderUID))
+            return;
+
+        string targetUID = "";
+        if (!ctx.Read(targetUID))
+            return;
+        if (targetUID == "" || targetUID == senderUID)
+            return;
+        if (!group.IsMember(targetUID))
+            return;
+        if (group.IsLeader(targetUID))
+            return;
+
+        int targetIdx = group.FindMemberIndex(targetUID);
+        if (targetIdx < 0)
+            return;
+        LFPG_MemberData member = group.m_Members[targetIdx];
+        if (!member)
+            return;
+        if (member.m_IsAdmin == admin)
+            return;
+
+        member.m_IsAdmin = admin;
+        RequestSave();
+        SendGroupSyncUpdateToMembers(group, LFPG_SYNC_ADMIN_CHANGED);
     }
 
     protected void HandleRequestTransfer(PlayerIdentity sender, ParamsReadContext ctx, LFPG_FlagBase flag)
@@ -3533,6 +3619,7 @@ class LFPG_GroupManager
                     }
                 }
                 rpc.Write(isOnline);
+                rpc.Write(member.m_IsAdmin);
             }
         }
 
@@ -4827,6 +4914,9 @@ class LFPG_GroupManager
                 LFPG_MemberData member = group.m_Members[j];
                 if (member && member.m_PlayerUID != "")
                 {
+                    // El lider nunca lleva rango admin.
+                    if (member.m_PlayerUID == group.m_LeaderUID)
+                        member.m_IsAdmin = false;
                     m_PlayerToGroup.Set(member.m_PlayerUID, group.m_GroupID);
                 }
             }
