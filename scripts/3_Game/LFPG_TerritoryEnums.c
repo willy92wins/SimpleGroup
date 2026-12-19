@@ -17,6 +17,8 @@ const int LFPG_RPC_C2S_DESTROY_FLAG       = 74521606;
 const int LFPG_RPC_C2S_REQUEST_GROUP_DATA = 74521607;
 const int LFPG_RPC_C2S_SET_GROUP_NAME     = 74521608;
 const int LFPG_RPC_C2S_SET_PANEL_NAME     = 74521609;
+const int LFPG_RPC_C2S_GRANT_ADMIN        = 74521610;
+const int LFPG_RPC_C2S_REVOKE_ADMIN       = 74521611;
 
 // ----- Server -> Client -----
 const int LFPG_RPC_S2C_GROUP_SYNC_FULL    = 74521620;
@@ -46,6 +48,7 @@ const int LFPG_SYNC_MEMBER_REMOVED = 1;
 const int LFPG_SYNC_LEADER_CHANGED = 2;
 const int LFPG_SYNC_TIER_CHANGED   = 3;
 const int LFPG_SYNC_COUNT_CHANGED  = 4;
+const int LFPG_SYNC_ADMIN_CHANGED  = 5;
 
 // Version de almacenamiento para OnStoreSave/OnStoreLoad
 // v1: m_GroupID + m_RemainingSeconds (solo FlagBase)

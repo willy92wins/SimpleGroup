@@ -204,6 +204,25 @@ class LFPG_ClientGroupCache
         return (localUID == s_LeaderUID);
     }
 
+    // El jugador local es admin del grupo (el lider nunca lo es).
+    static bool IsAdmin()
+    {
+        string localUID = GetLocalUID();
+        if (localUID == "" || !s_HasGroup || !s_Members)
+            return false;
+        if (localUID == s_LeaderUID)
+            return false;
+        int count = s_Members.Count();
+        int i;
+        for (i = 0; i < count; i = i + 1)
+        {
+            LFPG_MemberData md = s_Members[i];
+            if (md && md.m_PlayerUID == localUID && md.m_IsAdmin)
+                return true;
+        }
+        return false;
+    }
+
     // Check rapido de build zone - O(1), sin sqrt
     // FIX 4: usa s_BuildRadiusSq sincronizado en vez de hardcoded
     static bool IsInBuildZone(vector buildPos)
@@ -671,10 +690,15 @@ class LFPG_ClientGroupCache
             bool memberOnline = true;
             ctx.Read(memberOnline);
 
+            bool memberIsAdmin = false;
+            if (!ctx.Read(memberIsAdmin))
+                return;
+
             LFPG_MemberData md = new LFPG_MemberData();
             md.m_PlayerUID = memberUID;
             md.m_PlayerName = memberName;
             md.m_IsOnline = memberOnline;
+            md.m_IsAdmin = memberIsAdmin;
             s_Members.Insert(md);
         }
 

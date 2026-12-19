@@ -94,6 +94,7 @@ class LFPG_GroupPanelController extends ViewController
         }
 
         bool localIsLeader = LFPG_ClientGroupCache.IsLeader();
+        bool localIsAdmin = LFPG_ClientGroupCache.IsAdmin();
         string localUID = LFPG_ClientGroupCache.GetLocalUID();
 
         int memberCount = LFPG_ClientGroupCache.s_Members.Count();
@@ -114,9 +115,10 @@ class LFPG_GroupPanelController extends ViewController
                 LFPG_MemberRowView rowView = new LFPG_MemberRowView();
 
                 bool isLeader = (member.m_PlayerUID == LFPG_ClientGroupCache.s_LeaderUID);
+                bool isAdmin = (member.m_IsAdmin && !isLeader);
                 bool isSelf = (member.m_PlayerUID == localUID);
 
-                rowView.SetMemberData(member.m_PlayerUID, member.m_PlayerName, isLeader, isSelf, localIsLeader, member.m_IsOnline);
+                rowView.SetMemberData(member.m_PlayerUID, member.m_PlayerName, isLeader, isAdmin, isSelf, localIsLeader, localIsAdmin, member.m_IsOnline);
 
                 MemberRows.Insert(rowView);
             }
@@ -136,8 +138,9 @@ class LFPG_GroupPanelController extends ViewController
                 continue;
 
             bool isLeaderU = (mdU.m_PlayerUID == LFPG_ClientGroupCache.s_LeaderUID);
+            bool isAdminU = (mdU.m_IsAdmin && !isLeaderU);
             bool isSelfU = (mdU.m_PlayerUID == localUID);
-            rowU.UpdateMemberData(mdU.m_PlayerUID, mdU.m_PlayerName, isLeaderU, isSelfU, localIsLeader, mdU.m_IsOnline);
+            rowU.UpdateMemberData(mdU.m_PlayerUID, mdU.m_PlayerName, isLeaderU, isAdminU, isSelfU, localIsLeader, localIsAdmin, mdU.m_IsOnline);
         }
     }
 
@@ -314,7 +317,10 @@ class LFPG_GroupPanelController extends ViewController
 
     bool CanNameGroup()
     {
-        return LFPG_ClientGroupCache.HasGroup() && LFPG_ClientGroupCache.IsLeader() && LFPG_ClientGroupCache.s_GroupName.IndexOf("#TEMP#") == 0;
+        bool canRename = false;
+        if (LFPG_ClientGroupCache.IsLeader() || LFPG_ClientGroupCache.IsAdmin())
+            canRename = true;
+        return LFPG_ClientGroupCache.HasGroup() && canRename && LFPG_ClientGroupCache.s_GroupName.IndexOf("#TEMP#") == 0;
     }
 
     protected void PaintNameButton(bool hot)
@@ -417,7 +423,7 @@ void LFPG_OpenPendingGroupName(string groupID)
     PlayerBase player = PlayerBase.Cast(GetGame().GetPlayer());
     if (!player || !player.IsAlive() || player.IsUnconscious())
         return;
-    if (!LFPG_ClientGroupCache.HasGroup() || !LFPG_ClientGroupCache.IsLeader())
+    if (!LFPG_ClientGroupCache.HasGroup() || (!LFPG_ClientGroupCache.IsLeader() && !LFPG_ClientGroupCache.IsAdmin()))
         return;
     if (groupID != LFPG_ClientGroupCache.s_GroupID || LFPG_ClientGroupCache.s_GroupName.IndexOf("#TEMP#") != 0)
         return;

@@ -64,8 +64,8 @@ FrameWidgetClass LFPG_MemberRow {
   ButtonWidgetClass BtnTransfer {
    scriptclass "ViewBinding"
    visible 0
-   position 178 4
-   size 104 26
+   position 110 4
+   size 94 26
    hexactpos 1
    vexactpos 1
    hexactsize 1
@@ -76,7 +76,7 @@ FrameWidgetClass LFPG_MemberRow {
      ignorepointer 1
      color 0 0 0 0
      position 0 0
-     size 104 26
+     size 94 26
      hexactpos 1
      vexactpos 1
      hexactsize 1
@@ -88,7 +88,7 @@ FrameWidgetClass LFPG_MemberRow {
      ignorepointer 1
      color 1 1 1 1
      position 0 0
-     size 104 26
+     size 94 26
      hexactpos 1
      vexactpos 1
      hexactsize 1
@@ -108,11 +108,58 @@ FrameWidgetClass LFPG_MemberRow {
    }
   }
 
+  ButtonWidgetClass BtnAdmin {
+   scriptclass "ViewBinding"
+   visible 0
+   position 206 4
+   size 94 26
+   hexactpos 1
+   vexactpos 1
+   hexactsize 1
+   vexactsize 1
+   style Empty
+   {
+    PanelWidgetClass BtnAdminPanel {
+     ignorepointer 1
+     color 0 0 0 0
+     position 0 0
+     size 94 26
+     hexactpos 1
+     vexactpos 1
+     hexactsize 1
+     vexactsize 1
+     style rover_sim_colorable
+    }
+
+    TextWidgetClass BtnAdminLabel {
+     ignorepointer 1
+     color 1 1 1 1
+     position 0 0
+     size 94 26
+     hexactpos 1
+     vexactpos 1
+     hexactsize 1
+     vexactsize 1
+     text "#STR_LFPG_UI_MAKE_ADMIN"
+     font "gui/fonts/sdf_MetronBook24"
+     "exact text" 1
+     "exact text size" 16
+     "text halign" center
+     "text valign" center
+    }
+   }
+   {
+    ScriptParamsClass {
+     Relay_Command "OnAdminExecute"
+    }
+   }
+  }
+
   ButtonWidgetClass BtnKick {
    scriptclass "ViewBinding"
    visible 0
-   position 286 4
-   size 82 26
+   position 302 4
+   size 60 26
    hexactpos 1
    vexactpos 1
    hexactsize 1
@@ -123,7 +170,7 @@ FrameWidgetClass LFPG_MemberRow {
      ignorepointer 1
      color 0 0 0 0
      position 0 0
-     size 82 26
+     size 60 26
      hexactpos 1
      vexactpos 1
      hexactsize 1
@@ -135,7 +182,7 @@ FrameWidgetClass LFPG_MemberRow {
      ignorepointer 1
      color 1 1 1 1
      position 0 0
-     size 82 26
+     size 60 26
      hexactpos 1
      vexactpos 1
      hexactsize 1
