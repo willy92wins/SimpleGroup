@@ -173,9 +173,9 @@ class LFPG_MemberRowController extends ViewController
             {
                 if (showButtons)
                 {
-                    nameText.SetSize(96.0, 34.0);
+                    nameText.SetSize(86.0, 34.0);
                     if (nameClip)
-                        nameClip.SetSize(96.0, 34.0);
+                        nameClip.SetSize(86.0, 34.0);
                 }
                 else
                 {

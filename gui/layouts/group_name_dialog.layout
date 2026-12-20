@@ -10,7 +10,7 @@ FrameWidgetClass LFPG_GroupNameDialog {
  {
   PanelWidgetClass DialogBg {
    ignorepointer 1
-   color 0.1176 0.1176 0.1176 0.9804
+   color 0 0 0 0.549
    position 0 0
    size 460 250
    hexactpos 1

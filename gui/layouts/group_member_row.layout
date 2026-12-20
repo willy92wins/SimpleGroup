@@ -64,8 +64,8 @@ FrameWidgetClass LFPG_MemberRow {
   ButtonWidgetClass BtnTransfer {
    scriptclass "ViewBinding"
    visible 0
-   position 110 4
-   size 94 26
+   position 98 4
+   size 86 26
    hexactpos 1
    vexactpos 1
    hexactsize 1
@@ -76,7 +76,7 @@ FrameWidgetClass LFPG_MemberRow {
      ignorepointer 1
      color 0 0 0 0
      position 0 0
-     size 94 26
+     size 86 26
      hexactpos 1
      vexactpos 1
      hexactsize 1
@@ -88,7 +88,7 @@ FrameWidgetClass LFPG_MemberRow {
      ignorepointer 1
      color 1 1 1 1
      position 0 0
-     size 94 26
+     size 86 26
      hexactpos 1
      vexactpos 1
      hexactsize 1
@@ -96,7 +96,7 @@ FrameWidgetClass LFPG_MemberRow {
      text "#STR_LFPG_UI_TRANSFER"
      font "gui/fonts/sdf_MetronBook24"
      "exact text" 1
-     "exact text size" 16
+     "exact text size" 14
      "text halign" center
      "text valign" center
     }
@@ -111,8 +111,8 @@ FrameWidgetClass LFPG_MemberRow {
   ButtonWidgetClass BtnAdmin {
    scriptclass "ViewBinding"
    visible 0
-   position 206 4
-   size 94 26
+   position 188 4
+   size 116 26
    hexactpos 1
    vexactpos 1
    hexactsize 1
@@ -123,7 +123,7 @@ FrameWidgetClass LFPG_MemberRow {
      ignorepointer 1
      color 0 0 0 0
      position 0 0
-     size 94 26
+     size 116 26
      hexactpos 1
      vexactpos 1
      hexactsize 1
@@ -135,7 +135,7 @@ FrameWidgetClass LFPG_MemberRow {
      ignorepointer 1
      color 1 1 1 1
      position 0 0
-     size 94 26
+     size 116 26
      hexactpos 1
      vexactpos 1
      hexactsize 1
@@ -143,7 +143,7 @@ FrameWidgetClass LFPG_MemberRow {
      text "#STR_LFPG_UI_MAKE_ADMIN"
      font "gui/fonts/sdf_MetronBook24"
      "exact text" 1
-     "exact text size" 16
+     "exact text size" 14
      "text halign" center
      "text valign" center
     }
@@ -158,8 +158,8 @@ FrameWidgetClass LFPG_MemberRow {
   ButtonWidgetClass BtnKick {
    scriptclass "ViewBinding"
    visible 0
-   position 302 4
-   size 60 26
+   position 308 4
+   size 54 26
    hexactpos 1
    vexactpos 1
    hexactsize 1
@@ -170,7 +170,7 @@ FrameWidgetClass LFPG_MemberRow {
      ignorepointer 1
      color 0 0 0 0
      position 0 0
-     size 60 26
+     size 54 26
      hexactpos 1
      vexactpos 1
      hexactsize 1
@@ -182,7 +182,7 @@ FrameWidgetClass LFPG_MemberRow {
      ignorepointer 1
      color 1 1 1 1
      position 0 0
-     size 60 26
+     size 54 26
      hexactpos 1
      vexactpos 1
      hexactsize 1
@@ -190,7 +190,7 @@ FrameWidgetClass LFPG_MemberRow {
      text "#STR_LFPG_UI_KICK"
      font "gui/fonts/sdf_MetronBook24"
      "exact text" 1
-     "exact text size" 16
+     "exact text size" 14
      "text halign" center
      "text valign" center
     }
