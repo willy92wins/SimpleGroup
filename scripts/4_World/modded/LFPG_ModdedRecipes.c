@@ -10,5 +10,8 @@ modded class PluginRecipesManagerBase
     {
         super.RegisterRecipies();
         RegisterRecipe(new LFPG_CraftFlagKitT1);
+
+        // The vanilla flag pole does nothing for groups: its kit is no longer craftable.
+        UnregisterRecipe("CraftTerritoryFlagKit");
     }
 };
