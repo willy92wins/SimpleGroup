@@ -146,6 +146,7 @@ class LFPG_FlagKit_T1 extends ItemBase
 
         mgr.SendOpenNameDialog(identity, flag, groupID);
         mgr.SendGroupSyncFull(identity, groupID, flag, pb);
+        mgr.RecordGroupCreated(groupID, playerUID, "placed");
         m_PlacementSucceeded = true;
         HideAllSelections();
         #endif

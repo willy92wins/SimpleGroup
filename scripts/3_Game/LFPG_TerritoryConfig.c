@@ -162,7 +162,8 @@ class LFPG_TerritoryConfig
 
     // --- Event log (v10) ---
     // $profile:SimpleGroup/events/events-<YYYYMMDD>.jsonl for the panel's incident
-    // tray (SPEC-V2 §3). Buffered in memory and written on the channel poll period
+    // tray and the history of each group: who raised the flag, who removed a member
+    // (SPEC-V2 §3). Buffered in memory and written on the channel poll period
     // (m_AdminQueuePollSeconds). false: nothing is buffered, no folder, no file.
     bool m_EventsEnabled;
 

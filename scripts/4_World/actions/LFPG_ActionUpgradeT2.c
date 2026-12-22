@@ -148,7 +148,10 @@ class LFPG_ActionUpgradeT2 extends ActionContinuousBase
             string errMsg = "Upgrade T1->T2 failed for group: ";
             errMsg = errMsg + groupID;
             LFPG_Log.Error(errMsg);
+            return;
         }
+
+        mgr.RecordFlagUpgraded(groupID, playerUID, 1, 2);
     }
 
     override bool ActionConditionContinue(ActionData action_data)
