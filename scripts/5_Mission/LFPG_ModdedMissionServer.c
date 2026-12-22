@@ -23,6 +23,29 @@ modded class MissionServer
         LFPG_Log.Info("MissionServer initialized.");
     }
 
+    override void OnClientDisconnectedEvent(PlayerIdentity identity, PlayerBase player, int logoutTime, bool authFailed)
+    {
+        if (identity && player)
+            player.m_LFPG_LogoutUID = identity.GetPlainId();
+        super.OnClientDisconnectedEvent(identity, player, logoutTime, authFailed);
+    }
+
+    // The logout can no longer be cancelled here and super saves the character.
+    override void PlayerDisconnected(PlayerBase player, PlayerIdentity identity, string uid)
+    {
+        LFPG_GroupManager mgr = LFPG_GroupManager.Get();
+        // A character that vanilla kills for logging out (unconscious or
+        // restrained) stays where it is, with its gear.
+        if (mgr && player && player.IsAlive() && !ShouldPlayerBeKilled(player))
+        {
+            string plainID = player.m_LFPG_LogoutUID;
+            if (plainID == "" && player.GetIdentity())
+                plainID = player.GetIdentity().GetPlainId();
+            mgr.ExpelOnLogout(player, plainID);
+        }
+        super.PlayerDisconnected(player, identity, uid);
+    }
+
     override void OnMissionFinish()
     {
         // Guardar estado final antes de apagar

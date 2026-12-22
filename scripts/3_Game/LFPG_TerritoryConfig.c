@@ -37,10 +37,12 @@
 // v12 -> v13: server-wide message channel. Omitted or zero uses local chat.
 // v13 -> v14: m_LowTierFlagFixed. 1 (default): T1 and T2 flags do not offer Raise
 //            or Lower; they are raised at placement and only decay until upgraded.
+// v14 -> v15: m_LogoutExpelRadiusMeters. 80 (default): a player who finishes logging
+//            out that close to another group's raised flag is saved outside. 0: off.
 // Unversioned: m_TerritoryRadiusMeters defaults to 300 (was 500) and is now also
 // where constructions may stand. A config.json without the key gets it written
 // in once (AddMissingTerritoryRadius); every other byte of the file is kept.
-const int LFPG_CONFIG_VERSION = 14;
+const int LFPG_CONFIG_VERSION = 15;
 
 // Decode a quoted JSON key with the engine, including escaped key names.
 class LFPG_ConfigKeyToken
@@ -59,6 +61,9 @@ class LFPG_TerritoryConfig
     // --- Radios ---
     int m_BuildRadiusMeters;
     int m_TerritoryRadiusMeters;
+    // Logging out within this distance (XZ) of another group's raised flag saves
+    // the character outside of it (v15). 0 disables it.
+    int m_LogoutExpelRadiusMeters;
 
     // --- Invitacion ---
     int m_InviteDurationSeconds;
@@ -208,6 +213,7 @@ class LFPG_TerritoryConfig
         m_MaxGroupSize = 6;
         m_BuildRadiusMeters = 30;
         m_TerritoryRadiusMeters = 300;
+        m_LogoutExpelRadiusMeters = 80;
         m_InviteDurationSeconds = 10;
         m_GroupNameMinLength = 3;
         m_GroupNameMaxLength = 24;
@@ -348,6 +354,8 @@ class LFPG_TerritoryConfig
         // and, on dissolve, delete a group's constructions; 1000 m bounds that cost.
         if (m_TerritoryRadiusMeters > 1000)
             m_TerritoryRadiusMeters = 1000;
+        if (m_LogoutExpelRadiusMeters < 0)
+            m_LogoutExpelRadiusMeters = 0;
         if (m_GroupNameMinLength < 1)
             m_GroupNameMinLength = 1;
         if (m_GroupNameMaxLength > 48)
@@ -1028,6 +1036,9 @@ class LFPG_TerritoryConfig
                 // Absent v14 key: T1 and T2 flags stay fixed (raised at placement, no Raise/Lower).
                 if (keys.Find("m_LowTierFlagFixed") < 0)
                     config.m_LowTierFlagFixed = defaults.m_LowTierFlagFixed;
+                // Absent v15 key: the logout expulsion is on at its default radius.
+                if (keys.Find("m_LogoutExpelRadiusMeters") < 0)
+                    config.m_LogoutExpelRadiusMeters = defaults.m_LogoutExpelRadiusMeters;
                 // Absent v8 key: the plain T3, as before the option existed for new flags.
                 if (keys.Find("m_BatteryFlag") < 0)
                     config.m_BatteryFlag = defaults.m_BatteryFlag;

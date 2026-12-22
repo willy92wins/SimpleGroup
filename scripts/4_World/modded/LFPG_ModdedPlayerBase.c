@@ -21,8 +21,32 @@ modded class PlayerBase
         AddAction(LFPG_ActionUpgradeT3, InputActionMap);
     }
 
+    // Plain id kept from the start of the logout: the identity can be gone
+    // when the countdown ends. Outside the SERVER guard: MissionServer
+    // compiles on clients too.
+    string m_LFPG_LogoutUID;
+
     #ifdef SERVER
     int m_LFPG_SyncGeneration;
+
+    // Vanilla stores the ladder's exit point for a character saved on a ladder
+    // and moves the character there on load, which would undo a logout
+    // expulsion. That exit is next to the ladder, so a saved position further
+    // away was set on purpose and is kept.
+    override bool OnStoreLoad(ParamsReadContext ctx, int version)
+    {
+        vector savedPos = GetPosition();
+        if (!super.OnStoreLoad(ctx, version))
+            return false;
+        if (savedPos[0] == 0.0 && savedPos[2] == 0.0)
+            return true;
+        vector loadedPos = GetPosition();
+        float dx = loadedPos[0] - savedPos[0];
+        float dz = loadedPos[2] - savedPos[2];
+        if ((dx * dx) + (dz * dz) > 25.0)
+            SetPosition(savedPos);
+        return true;
+    }
 
     override void EEInit()
     {

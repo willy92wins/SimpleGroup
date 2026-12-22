@@ -1758,6 +1758,149 @@ class LFPG_GroupManager
     }
 
     // ========================================================================
+    // LOGOUT EXPULSION - a character that finishes logging out near another
+    // group's raised flag is saved outside m_LogoutExpelRadiusMeters.
+    // ========================================================================
+
+    // Group whose raised flag is within the expulsion radius (XZ) of pos, "" if
+    // none. ownGroupID never matches. Only flags of loaded groups count.
+    protected string FindLogoutExpelGroup(vector pos, string ownGroupID, out vector flagPos)
+    {
+        float radius = m_Config.m_LogoutExpelRadiusMeters;
+        float bestDistSq = radius * radius;
+        string bestGroupID = "";
+        int i;
+        int count = m_GroupFlags.Count();
+        for (i = 0; i < count; i = i + 1)
+        {
+            string groupID = m_GroupFlags.GetKey(i);
+            if (groupID == ownGroupID || !m_Groups.Contains(groupID))
+                continue;
+            LFPG_FlagBase flag = m_GroupFlags.GetElement(i);
+            if (!flag)
+                continue;
+            vector candidate = flag.GetPosition();
+            float dx = pos[0] - candidate[0];
+            float dz = pos[2] - candidate[2];
+            float distSq = (dx * dx) + (dz * dz);
+            if (distSq >= bestDistSq)
+                continue;
+            if (flag.ComputeCurrentRaiseProgress() <= 0.0)
+                continue;
+            bestDistSq = distSq;
+            bestGroupID = groupID;
+            flagPos = candidate;
+        }
+        return bestGroupID;
+    }
+
+    // Dry, fairly level, unobstructed ground outside every foreign flag's radius.
+    protected bool IsLogoutExpelSpot(vector pos, string ownGroupID, PlayerBase player)
+    {
+        float worldSize = GetGame().GetWorld().GetWorldSize();
+        if (pos[0] < 1.0 || pos[2] < 1.0 || pos[0] > worldSize - 1.0 || pos[2] > worldSize - 1.0)
+            return false;
+        if (GetGame().SurfaceIsSea(pos[0], pos[2]) || GetGame().SurfaceIsPond(pos[0], pos[2]))
+            return false;
+        vector normal = GetGame().SurfaceGetNormal(pos[0], pos[2]);
+        if (normal[1] < 0.8)
+            return false;
+        // A floor or roof over the terrain here: the spot is inside a building.
+        if (Math.AbsFloat(GetGame().SurfaceRoadY(pos[0], pos[2]) - pos[1]) > 0.5)
+            return false;
+        vector otherFlag;
+        if (FindLogoutExpelGroup(pos, ownGroupID, otherFlag) != "")
+            return false;
+
+        array<Object> excluded = new array<Object>;
+        excluded.Insert(player);
+        // 1 m wide and 1.6 m tall, from 0.3 m above the ground.
+        return !GetGame().IsBoxColliding(pos + "0 1.1 0", vector.Zero, "1 1.6 1", excluded);
+    }
+
+    // Nearest valid spot outside the radius, starting straight away from the flag.
+    protected bool FindLogoutExpelSpot(vector playerPos, vector flagPos, string ownGroupID, PlayerBase player, out vector spot)
+    {
+        float startAngle = Math.RandomFloat(0.0, Math.PI2);
+        float dx = playerPos[0] - flagPos[0];
+        float dz = playerPos[2] - flagPos[2];
+        if ((dx * dx) + (dz * dz) > 1.0)
+            startAngle = Math.Atan2(dz, dx);
+
+        int ring;
+        int step;
+        float distance = m_Config.m_LogoutExpelRadiusMeters + 10.0;
+        for (ring = 0; ring < 8; ring = ring + 1)
+        {
+            for (step = 0; step < 24; step = step + 1)
+            {
+                // 0, +15, -15, +30, -30... degrees from the starting direction.
+                int offset = (step + 1) / 2;
+                if (step % 2 == 0)
+                    offset = -offset;
+                float angle = startAngle + Math.PI2 * offset / 24.0;
+                spot[0] = flagPos[0] + Math.Cos(angle) * distance;
+                spot[2] = flagPos[2] + Math.Sin(angle) * distance;
+                spot[1] = GetGame().SurfaceY(spot[0], spot[2]);
+                if (IsLogoutExpelSpot(spot, ownGroupID, player))
+                    return true;
+            }
+            distance = distance + 10.0 + 10.0 * ring;
+        }
+        return false;
+    }
+
+    // Called when the logout is final, before the character is saved.
+    void ExpelOnLogout(PlayerBase player, string playerUID)
+    {
+        if (!m_Config || m_Config.m_LogoutExpelRadiusMeters <= 0)
+            return;
+        // Without a trusted group list every member would look like an outsider.
+        if (!m_BootAuditDone || m_GroupsLoadFailed || m_IsShuttingDown)
+            return;
+
+        vector fromPos = player.GetWorldPosition();
+        string ownGroupID = GetPlayerGroupID(playerUID);
+        vector flagPos;
+        string groupID = FindLogoutExpelGroup(fromPos, ownGroupID, flagPos);
+        if (groupID == "")
+            return;
+        if (playerUID == "")
+        {
+            LFPG_Log.Error("Logout expulsion skipped near group " + groupID + ": the player's id is unknown.");
+            return;
+        }
+
+        vector spot;
+        if (!FindLogoutExpelSpot(fromPos, flagPos, ownGroupID, player, spot))
+        {
+            LFPG_Log.Error("Logout expulsion: no free spot around " + flagPos.ToString() + "; " + playerUID + " stays inside group " + groupID + ".");
+            return;
+        }
+
+        // SetPosition on a seated player would be relative to the vehicle.
+        Transport transport = Transport.Cast(player.GetParent());
+        if (transport)
+        {
+            int seat = transport.CrewMemberIndex(player);
+            if (seat >= 0)
+                transport.CrewGetOut(seat);
+        }
+
+        player.SetPosition(spot);
+        vector movedTo = player.GetWorldPosition();
+        if (vector.DistanceSq(movedTo, spot) > 4.0)
+        {
+            LFPG_Log.Error("Logout expulsion: " + playerUID + " did not move out of group " + groupID + "; saved at " + movedTo.ToString() + ".");
+            return;
+        }
+        LFPG_Log.Info("Logout expulsion: " + playerUID + " moved from " + fromPos.ToString() + " to " + spot.ToString() + ", outside group " + groupID + ".");
+        PluginAdminLog adminLog = PluginAdminLog.Cast(GetPlugin(PluginAdminLog));
+        if (adminLog)
+            adminLog.PlayerTeleportedLog(player, fromPos, spot, "Logged out in another group's territory");
+    }
+
+    // ========================================================================
     // FIND GROUP BY POSITION - Helper para ModdedBBB y ModdedGardenPlot
     // FIX I-24: Retorna el groupID cuya distancia sea MENOR (no el primero)
     //           para consistencia cuando hay builds solapadas.
