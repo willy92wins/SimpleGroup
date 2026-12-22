@@ -98,7 +98,10 @@ class LFPG_ActionLowerFlag extends ActionContinuousBase
             return;
 
         float delta = config.m_FlagLowerRatePerSecond;
+        float progressBefore = flag.ComputeCurrentRaiseProgress();
         flag.DecrementRaiseProgress(delta);
+
+        mgr.RecordFlagMove(action_data.m_Player, flag, progressBefore);
     }
 
     override bool ActionConditionContinue(ActionData action_data)

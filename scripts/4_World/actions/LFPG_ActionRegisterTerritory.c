@@ -140,6 +140,7 @@ class LFPG_ActionRegisterTerritory extends ActionContinuousBase
 
         mgr.SendOpenNameDialog(identity, flag, groupID);
         mgr.SendGroupSyncFull(identity, groupID, flag, flag);
+        mgr.RecordGroupCreated(groupID, playerUID, "claimed");
 
         string logMsg = "Player registered territory: ";
         logMsg = logMsg + playerUID;

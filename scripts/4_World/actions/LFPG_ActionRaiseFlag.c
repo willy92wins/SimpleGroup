@@ -94,6 +94,7 @@ class LFPG_ActionRaiseFlag extends ActionContinuousBase
             return;
 
         float delta = config.m_FlagRaiseRatePerSecond;
+        float progressBefore = flag.ComputeCurrentRaiseProgress();
         flag.IncrementRaiseProgress(delta);
 
         float progress = flag.ComputeCurrentRaiseProgress();
@@ -101,6 +102,8 @@ class LFPG_ActionRaiseFlag extends ActionContinuousBase
         {
             flag.SetFullyRaised();
         }
+
+        mgr.RecordFlagMove(action_data.m_Player, flag, progressBefore);
     }
 
     override bool ActionConditionContinue(ActionData action_data)

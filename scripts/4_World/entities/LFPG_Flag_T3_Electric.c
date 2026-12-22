@@ -88,7 +88,13 @@ class LFPG_Flag_T3_Electric extends LFPG_Flag_T3
             // Evita resets continuos si la bateria parpadea
             if (nowPowered && !wasNetPowered)
             {
+                // Already powered, ComputeCurrentRaiseProgress skips the decay
+                // of the time without power; the synced value is current.
+                float progressBefore = m_RaiseProgressNet;
                 SetFullyRaised();
+                LFPG_GroupManager powerMgr = LFPG_GroupManager.Get();
+                if (powerMgr)
+                    powerMgr.RecordFlagMove(null, this, progressBefore);
             }
 
             SetSynchDirty();

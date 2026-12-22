@@ -105,6 +105,9 @@ class LFPG_GroupManager
     // Event log (SPEC-V2 §3). Null unless m_EventsEnabled; flushed by the same
     // timer as the channel, which also runs when only the event log is on.
     protected ref LFPG_EventLog m_EventLog;
+    // Event log only: who asked for the change being applied, a steam64 or
+    // LFPG_EVENT_BY_ADMIN. Set around it; empty when nobody did.
+    protected string m_EventActor;
     // Why the last SaveGroups attempt failed; empty when it did not fail.
     protected string m_LastSaveError;
     // SPEC-F2 storage_counts.json: a single-group recalibration marks it dirty;
@@ -700,12 +703,55 @@ class LFPG_GroupManager
         m_EventLog.RecordBuildBlocked(playerUID, groupID, kind, reason);
     }
 
-    // Last write of the event log, after the final save of the shutdown, so a
-    // save_failed of that save still reaches the panel.
-    void FlushEventsOnShutdown()
+    // Group history events recorded by the actions (SPEC-V2 §3). Memory only.
+    void RecordGroupCreated(string groupID, string playerUID, string how)
+    {
+        LFPG_GroupData group = m_Groups.Get(groupID);
+        if (m_EventLog && group)
+            m_EventLog.RecordGroupCreated(groupID, playerUID, how, group.m_Tier);
+    }
+
+    void RecordFlagUpgraded(string groupID, string playerUID, int fromTier, int toTier)
     {
         if (m_EventLog)
-            m_EventLog.Flush();
+            m_EventLog.RecordFlagUpgraded(groupID, playerUID, fromTier, toTier);
+    }
+
+    // One step of the raise or lower action. Without a player, a T3 that raised
+    // itself when the power came back; less than one percent is not worth a line.
+    // A flag that is not a group's own (abandoned, pending) has no history.
+    void RecordFlagMove(PlayerBase player, LFPG_FlagBase flag, float progressBefore)
+    {
+        if (!m_EventLog || !IsOwnedRegisteredFlag(flag))
+            return;
+        float progressNow = flag.ComputeCurrentRaiseProgress();
+        if (progressNow == progressBefore)
+            return;
+        string actor = LFPG_EVENT_BY_SYSTEM;
+        if (player)
+        {
+            PlayerIdentity identity = player.GetIdentity();
+            if (!identity)
+                return;
+            actor = identity.GetPlainId();
+        }
+        else if (progressNow - progressBefore < 0.01)
+        {
+            return;
+        }
+        string groupID = flag.GetGroupID();
+        int expiresAt = ComputeFlagExpiresAt(groupID, LFPG_EventLog.UnixNow());
+        m_EventLog.RecordFlagMove(groupID, actor, progressBefore, progressNow, expiresAt);
+    }
+
+    // Last write of the event log, raises still going included, after the final
+    // save of the shutdown, so a save_failed of that save still reaches the panel.
+    void FlushEventsOnShutdown()
+    {
+        if (!m_EventLog)
+            return;
+        m_EventLog.CloseFlagMoves("");
+        m_EventLog.Flush();
     }
 
     bool IsGroupsLoadFailed()
@@ -759,7 +805,10 @@ class LFPG_GroupManager
         bool wasLeader = group.IsLeader(playerUID);
         bool wasLast = group.GetMemberCount() <= 1;
         bool hadFlag = GetGroupFlag(groupID) != null;
-        if (!RemoveMember(groupID, playerUID))
+        m_EventActor = LFPG_EVENT_BY_ADMIN;
+        bool removed = RemoveMember(groupID, playerUID);
+        m_EventActor = "";
+        if (!removed)
         {
             detail = "RemoveMember refused the change";
             return "failed";
@@ -2553,7 +2602,9 @@ class LFPG_GroupManager
     }
 
     // Disolver grupo: se llama al destruir bandera o grupo huerfano
-    void DissolveGroup(string groupID, int reason)
+    // byUID: who did it, for the event log. Not needed when the reason tells:
+    // an admin, the leader with the hatchet, or nobody.
+    void DissolveGroup(string groupID, int reason, string byUID = "")
     {
         if (m_GroupsLoadFailed)
             return;
@@ -2646,6 +2697,15 @@ class LFPG_GroupManager
         // Limpiar flag references (DESPUES de destruir deployed objects)
         UnregisterFlag(groupID);
 
+        if (m_EventLog)
+        {
+            if (byUID == "" && reason == LFPG_DISSOLVE_ADMIN)
+                byUID = LFPG_EVENT_BY_ADMIN;
+            if (byUID == "" && reason == LFPG_DISSOLVE_LEADER_DESTROY)
+                byUID = group.m_LeaderUID;
+            m_EventLog.RecordGroupDissolved(groupID, byUID, reason, group.m_GroupName, group.m_Tier);
+        }
+
         // Eliminar grupo
         m_Groups.Remove(groupID);
 
@@ -2660,7 +2720,7 @@ class LFPG_GroupManager
     // invite off, raise progress reset and its position cached as abandoned so
     // new flags still cannot be placed next to it. Used when the last member
     // leaves and by the admin channel.
-    void DissolveGroupAbandonFlag(string groupID, int reason)
+    void DissolveGroupAbandonFlag(string groupID, int reason, string byUID = "")
     {
         // Capture the flag BEFORE dissolving: DissolveGroup -> UnregisterFlag
         // clears m_GroupFlags.
@@ -2673,7 +2733,7 @@ class LFPG_GroupManager
             abandonedTier = abandonedFlag.GetTier();
         }
 
-        DissolveGroup(groupID, reason);
+        DissolveGroup(groupID, reason, byUID);
 
         // DissolveGroup returns early (load failed, shutting down, safety net): keep the flag.
         if (!abandonedFlag || m_Groups.Contains(groupID))
@@ -2748,6 +2808,9 @@ class LFPG_GroupManager
         // Notificar a todos los miembros online
         SendGroupSyncUpdateToMembers(group, LFPG_SYNC_MEMBER_ADDED);
 
+        if (m_EventLog)
+            m_EventLog.RecordMemberAdded(groupID, playerUID);
+
         return true;
     }
 
@@ -2810,7 +2873,9 @@ class LFPG_GroupManager
         if (group.GetMemberCount() <= 0)
         {
             SendGroupDissolved(playerUID, groupID);
-            DissolveGroupAbandonFlag(groupID, LFPG_DISSOLVE_LAST_MEMBER);
+            if (m_EventLog)
+                m_EventLog.RecordMemberRemoved(groupID, playerUID, m_EventActor, true);
+            DissolveGroupAbandonFlag(groupID, LFPG_DISSOLVE_LAST_MEMBER, m_EventActor);
             return true;
         }
 
@@ -2828,6 +2893,13 @@ class LFPG_GroupManager
 
         // Notificar al resto
         SendGroupSyncUpdateToMembers(group, LFPG_SYNC_MEMBER_REMOVED);
+
+        if (m_EventLog)
+        {
+            m_EventLog.RecordMemberRemoved(groupID, playerUID, m_EventActor, false);
+            if (wasLeader)
+                m_EventLog.RecordLeaderChanged(groupID, group.m_LeaderUID, playerUID, m_EventActor, "leader_left");
+        }
 
         return true;
     }
@@ -2867,6 +2939,8 @@ class LFPG_GroupManager
         MarkDirty();
 
         SendGroupSyncUpdateToMembers(group, LFPG_SYNC_LEADER_CHANGED);
+        if (m_EventLog)
+            m_EventLog.RecordLeaderChanged(groupID, newLeaderUID, currentLeaderUID, currentLeaderUID, "transferred");
         return true;
     }
 
@@ -3386,6 +3460,7 @@ class LFPG_GroupManager
             return;
         }
 
+        m_EventActor = senderUID;
         if (rpc_type == LFPG_RPC_C2S_SET_GROUP_NAME)
         {
             HandleSetGroupName(sender, ctx, flag);
@@ -3418,6 +3493,7 @@ class LFPG_GroupManager
         {
             HandleRequestGroupData(sender, ctx, flag);
         }
+        m_EventActor = "";
     }
 
     // ========================================================================
@@ -3490,6 +3566,9 @@ class LFPG_GroupManager
         SendNameResult(sender, flag, LFPG_NAME_OK);
         // Notificar a todos con sync completo (nombre cambio)
         SendGroupSyncUpdateToMembers(group, LFPG_SYNC_COUNT_CHANGED);
+
+        if (m_EventLog)
+            m_EventLog.RecordGroupRenamed(groupID, senderUID, newName);
     }
 
     protected void HandleRequestLeave(PlayerIdentity sender, ParamsReadContext ctx, LFPG_FlagBase flag)
