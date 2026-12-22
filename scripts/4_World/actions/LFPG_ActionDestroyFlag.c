@@ -164,7 +164,9 @@ class LFPG_ActionDestroyFlag extends ActionContinuousBase
             LFPG_GroupData group = mgr.GetGroupByPlayer(playerUID);
             if (group && group.m_GroupID == groupID && group.IsLeader(playerUID))
                 reason = LFPG_DISSOLVE_LEADER_DESTROY;
-            mgr.DissolveGroup(groupID, reason);
+            // Anybody can dismantle it: without the player, the group history could
+            // only say that the flag expired or was destroyed.
+            mgr.DissolveGroup(groupID, reason, playerUID);
         }
         else
         {
