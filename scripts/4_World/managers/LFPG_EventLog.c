@@ -260,8 +260,9 @@ class LFPG_EventLog
 
     // Group and author of a line. Whatever else happens to a group first ends
     // its raises and lowers, so the file keeps the order of the facts.
-    // Add it in a statement of its own: in TextField(...) + GroupFields(...) the
-    // engine writes over the first text, because this calls TextField as well.
+    // Call it first and keep the result in a variable: with it inside the sum,
+    // TextField(...) + GroupFields(...), the engine loses the first text (seen
+    // in game: "group" came out twice and "uid" not at all).
     protected string GroupFields(string groupID, string by)
     {
         CloseFlagMoves(groupID);
@@ -297,8 +298,8 @@ class LFPG_EventLog
     // Players join on their own, at a flag open to invites.
     void RecordMemberAdded(string groupID, string uid)
     {
-        string fields = TextField("uid", uid);
-        fields = fields + GroupFields(groupID, uid);
+        string who = GroupFields(groupID, uid);
+        string fields = TextField("uid", uid) + who;
         m_Lines.Insert(EventHead("member_added") + fields + "}");
     }
 
@@ -312,8 +313,8 @@ class LFPG_EventLog
             reason = "left";
         else if (by == LFPG_EVENT_BY_ADMIN)
             reason = "admin";
-        string fields = TextField("uid", uid);
-        fields = fields + GroupFields(groupID, by);
+        string who = GroupFields(groupID, by);
+        string fields = TextField("uid", uid) + who;
         fields = fields + TextField("reason", reason);
         m_Lines.Insert(EventHead("member_removed") + fields + "}");
     }
@@ -322,8 +323,8 @@ class LFPG_EventLog
     // "leader_left" (the leader is out of the group and the lead passes on).
     void RecordLeaderChanged(string groupID, string uid, string from, string by, string reason)
     {
-        string fields = TextField("uid", uid);
-        fields = fields + GroupFields(groupID, by);
+        string who = GroupFields(groupID, by);
+        string fields = TextField("uid", uid) + who;
         fields = fields + TextField("from", from) + TextField("reason", reason);
         m_Lines.Insert(EventHead("leader_changed") + fields + "}");
     }
