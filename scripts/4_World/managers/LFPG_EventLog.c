@@ -177,18 +177,17 @@ class LFPG_EventLog
         return "other";
     }
 
-    // Whole percent. 100 and 0 only for a flag that is really up or down.
+    // Whole percent. 0 only for a flag that is really down. A flag just raised
+    // to the top is already a hair under it: rounding makes that 100.
     static int RaisePercent(float progress)
     {
-        if (progress >= 1.0)
-            return 100;
         if (progress <= 0.0)
             return 0;
         int percent = Math.Round(progress * 100.0);
         if (percent < 1)
             return 1;
-        if (percent > 99)
-            return 99;
+        if (percent > 100)
+            return 100;
         return percent;
     }
 
@@ -261,6 +260,8 @@ class LFPG_EventLog
 
     // Group and author of a line. Whatever else happens to a group first ends
     // its raises and lowers, so the file keeps the order of the facts.
+    // Add it in a statement of its own: in TextField(...) + GroupFields(...) the
+    // engine writes over the first text, because this calls TextField as well.
     protected string GroupFields(string groupID, string by)
     {
         CloseFlagMoves(groupID);
@@ -296,7 +297,8 @@ class LFPG_EventLog
     // Players join on their own, at a flag open to invites.
     void RecordMemberAdded(string groupID, string uid)
     {
-        string fields = TextField("uid", uid) + GroupFields(groupID, uid);
+        string fields = TextField("uid", uid);
+        fields = fields + GroupFields(groupID, uid);
         m_Lines.Insert(EventHead("member_added") + fields + "}");
     }
 
@@ -310,7 +312,8 @@ class LFPG_EventLog
             reason = "left";
         else if (by == LFPG_EVENT_BY_ADMIN)
             reason = "admin";
-        string fields = TextField("uid", uid) + GroupFields(groupID, by);
+        string fields = TextField("uid", uid);
+        fields = fields + GroupFields(groupID, by);
         fields = fields + TextField("reason", reason);
         m_Lines.Insert(EventHead("member_removed") + fields + "}");
     }
@@ -319,7 +322,8 @@ class LFPG_EventLog
     // "leader_left" (the leader is out of the group and the lead passes on).
     void RecordLeaderChanged(string groupID, string uid, string from, string by, string reason)
     {
-        string fields = TextField("uid", uid) + GroupFields(groupID, by);
+        string fields = TextField("uid", uid);
+        fields = fields + GroupFields(groupID, by);
         fields = fields + TextField("from", from) + TextField("reason", reason);
         m_Lines.Insert(EventHead("leader_changed") + fields + "}");
     }
@@ -382,6 +386,12 @@ class LFPG_EventLog
     protected void CloseFlagMove(int index)
     {
         LFPG_FlagMove move = m_FlagMoves[index];
+        // Less than one percent: a line would say it went from 100 to 100.
+        if (move.m_From == move.m_To)
+        {
+            m_FlagMoves.RemoveOrdered(index);
+            return;
+        }
         string type = "flag_lowered";
         if (move.m_Raising)
             type = "flag_raised";
