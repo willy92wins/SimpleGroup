@@ -1948,12 +1948,19 @@ class LFPG_GroupManager
             if (seat >= 0)
                 transport.CrewGetOut(seat);
         }
+        // Still attached: a relative position could be saved far off the map.
+        if (player.GetParent())
+        {
+            LFPG_Log.Error(moment + " expulsion: " + playerUID + " is still attached to " + player.GetParent().ClassName() + "; stays inside group " + groupID + ".");
+            return false;
+        }
 
         player.SetPosition(spot);
         vector movedTo = player.GetWorldPosition();
         if (vector.DistanceSq(movedTo, spot) > 4.0)
         {
-            LFPG_Log.Error(moment + " expulsion: " + playerUID + " did not move out of group " + groupID + "; still at " + movedTo.ToString() + ".");
+            player.SetPosition(fromPos);
+            LFPG_Log.Error(moment + " expulsion: " + playerUID + " did not move out of group " + groupID + "; ended at " + movedTo.ToString() + ", put back at " + fromPos.ToString() + ".");
             return false;
         }
         LFPG_Log.Info(moment + " expulsion: " + playerUID + " moved from " + fromPos.ToString() + " to " + spot.ToString() + ", outside group " + groupID + ".");
