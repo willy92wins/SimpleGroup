@@ -1947,6 +1947,9 @@ class LFPG_GroupManager
             int seat = transport.CrewMemberIndex(player);
             if (seat >= 0)
                 transport.CrewGetOut(seat);
+            // CrewGetOut frees the seat but leaves the player attached for now.
+            if (player.GetParent())
+                player.UnlinkFromLocalSpace();
         }
         // Still attached: a relative position could be saved far off the map.
         if (player.GetParent())

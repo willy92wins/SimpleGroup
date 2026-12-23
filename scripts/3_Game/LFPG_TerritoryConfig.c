@@ -50,6 +50,12 @@ class LFPG_ConfigKeyToken
     string key;
 };
 
+// Kept out of LFPG_TerritoryConfig, which is written to config.json.
+class LFPG_StorageDirCache
+{
+    static string s_Dir;
+};
+
 class LFPG_TerritoryConfig
 {
     // --- Versionado ---
@@ -693,10 +699,16 @@ class LFPG_TerritoryConfig
 
     // Same mission and instance ID as the server's Central Economy.
     // Settings, event history and the admin channel stay under $profile:.
+    // Resolved once, at the boot load: during shutdown the server config already
+    // reads as 0 and the final save would go to storage_0.
     static string GetStorageDir()
     {
-        int instanceId = GetGame().ServerConfigGetInt("instanceId");
-        return "$mission:storage_" + instanceId.ToString() + "/SimpleGroup";
+        if (LFPG_StorageDirCache.s_Dir == "")
+        {
+            int instanceId = GetGame().ServerConfigGetInt("instanceId");
+            LFPG_StorageDirCache.s_Dir = "$mission:storage_" + instanceId.ToString() + "/SimpleGroup";
+        }
+        return LFPG_StorageDirCache.s_Dir;
     }
 
     static string GetGroupsPath()
