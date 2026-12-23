@@ -8,7 +8,8 @@
 //  - MemberName: player name, with the localized "(you)" on the local row
 //  - BtnTransfer: visible to the leader, hidden on the leader's own row
 //  - BtnAdmin: visible to the leader on every non-leader row
-//  - BtnKick: visible to the leader, and to an admin only on normal member rows
+//  - BtnKick: visible to the leader and to an admin on every row but their own
+//    and the leader's
 //
 // An offline name is grey. The row has no online dot.
 // ============================================================================
@@ -137,16 +138,9 @@ class LFPG_MemberRowController extends ViewController
             showAdmin = true;
         }
         bool showKick = false;
-        if (!isLocalPlayer && !isLeader)
+        if (!isLocalPlayer && !isLeader && (localIsLeader || localIsAdmin))
         {
-            if (localIsLeader)
-            {
-                showKick = true;
-            }
-            else if (localIsAdmin && !isAdmin)
-            {
-                showKick = true;
-            }
+            showKick = true;
         }
         bool showButtons = showTransfer || showAdmin || showKick;
 
@@ -165,17 +159,32 @@ class LFPG_MemberRowController extends ViewController
 
         if (m_LayoutRoot)
         {
+            Widget rankTag = m_LayoutRoot.FindAnyWidget("LeaderTagText");
+            if (rankTag)
+            {
+                if (showKick)
+                    rankTag.SetPos(212.0, 0.0);
+                else
+                    rankTag.SetPos(268.0, 0.0);
+            }
             string nameClipName = "MemberNameClip";
             Widget nameClip = m_LayoutRoot.FindAnyWidget(nameClipName);
             string nameTextName = "MemberNameText";
             TextWidget nameText = TextWidget.Cast(m_LayoutRoot.FindAnyWidget(nameTextName));
             if (nameText)
             {
-                if (showButtons)
+                if (showTransfer || showAdmin)
                 {
                     nameText.SetSize(86.0, 34.0);
                     if (nameClip)
                         nameClip.SetSize(86.0, 34.0);
+                }
+                else if (showKick)
+                {
+                    // An admin sees only Kick: the "Admin" tag goes left of it.
+                    nameText.SetSize(196.0, 34.0);
+                    if (nameClip)
+                        nameClip.SetSize(196.0, 34.0);
                 }
                 else
                 {

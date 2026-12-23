@@ -23,7 +23,7 @@ modded class ItemActionsWidget
             return;
         if (!LFPG_ClientGroupCache.HasGroup())
             return;
-        if (!LFPG_ClientGroupCache.IsInPlacementZone(projected.GetPosition(), projected))
+        if (!LFPG_ClientGroupCache.IsInBuildZone(projected.GetPosition()))
             return;
 
         Widget flagIcon = m_Root.FindAnyWidget("ia_item_flag_icon");

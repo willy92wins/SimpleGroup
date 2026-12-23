@@ -46,8 +46,6 @@ class LFPG_ClientGroupCache
 
     // FIX 4: Build radius sincronizado desde server
     static float s_BuildRadiusSq;
-    // Territory radius: where constructions may stand.
-    static float s_TerritoryRadiusSq;
 
     // Config flags sincronizados
     static bool s_EnablePlots;
@@ -93,8 +91,7 @@ class LFPG_ClientGroupCache
         s_FlagPosition = vector.Zero;
         s_FlagRaiseProgress = 0.0;
         s_HasGroup = false;
-        s_BuildRadiusSq = 900.0;
-        s_TerritoryRadiusSq = 90000.0;
+        s_BuildRadiusSq = 5625.0;
         s_EnablePlots = true;
         s_EnableGreenhouseAsPlot = false;
         // FIX M-24: invalidar cache del handle
@@ -165,7 +162,7 @@ class LFPG_ClientGroupCache
         ItemBase item = ItemBase.Cast(ent);
         if (item && item.LFPG_IsUnprotected())
             return false;
-        return IsInPlacementZone(ent.GetPosition(), ent);
+        return IsInBuildZone(ent.GetPosition());
     }
 
     // Same icon while placing: off when the placement would be over the limit.
@@ -175,7 +172,7 @@ class LFPG_ClientGroupCache
             return false;
         if (LFPG_IsFurniturePlacementExempt(projected, s_FurnitureExcludedTypes))
             return false;
-        if (!IsInPlacementZone(projected.GetPosition(), projected))
+        if (!IsInBuildZone(projected.GetPosition()))
             return false;
         if (LFPG_IsConstruction(projected))
             return true;
@@ -238,30 +235,6 @@ class LFPG_ClientGroupCache
         float distSq = (dx * dx) + (dz * dz);
 
         return (distSq < s_BuildRadiusSq);
-    }
-
-    // Same as IsInBuildZone, out to the territory radius (constructions).
-    static bool IsInTerritoryZone(vector buildPos)
-    {
-        if (!s_HasGroup)
-            return false;
-
-        if (s_FlagRaiseProgress <= 0.0)
-            return false;
-
-        float dx = buildPos[0] - s_FlagPosition[0];
-        float dz = buildPos[2] - s_FlagPosition[2];
-        float distSq = (dx * dx) + (dz * dz);
-
-        return (distSq < s_TerritoryRadiusSq);
-    }
-
-    // The zone a placement of ent needs: territory for a construction.
-    static bool IsInPlacementZone(vector buildPos, EntityAI ent)
-    {
-        if (LFPG_IsConstruction(ent))
-            return IsInTerritoryZone(buildPos);
-        return IsInBuildZone(buildPos);
     }
 
     // FIX 3: Verifica si una entidad bandera en el mundo es la de nuestro grupo
@@ -711,10 +684,8 @@ class LFPG_ClientGroupCache
             return;
 
         // FIX 4: Build radius sincronizado
-        float buildRadiusSq = 900.0;
+        float buildRadiusSq = 5625.0;
         ctx.Read(buildRadiusSq);
-        float territoryRadiusSq = 90000.0;
-        ctx.Read(territoryRadiusSq);
 
         // FIX M4: Garden max sincronizado
         int gardenMax = 3;
@@ -737,7 +708,6 @@ class LFPG_ClientGroupCache
         s_MaxGroupSize = maxGroupSize;
         s_FlagPosition = flagPos;
         s_BuildRadiusSq = buildRadiusSq;
-        s_TerritoryRadiusSq = territoryRadiusSq;
         s_HasGroup = true;
 
         // Config flags
@@ -897,10 +867,8 @@ class LFPG_ClientGroupCache
             return;
 
         // FIX 4: Build radius sincronizado
-        float buildRadiusSq = 900.0;
+        float buildRadiusSq = 5625.0;
         ctx.Read(buildRadiusSq);
-        float territoryRadiusSq = 90000.0;
-        ctx.Read(territoryRadiusSq);
 
         // FIX AUDIT: Garden count/max en lightweight sync
         int gardenCountLW = 0;
@@ -929,7 +897,6 @@ class LFPG_ClientGroupCache
         s_FlagPosition = flagPos;
         s_FlagRaiseProgress = raiseProgress;
         s_BuildRadiusSq = buildRadiusSq;
-        s_TerritoryRadiusSq = territoryRadiusSq;
         s_GardenPlotCount = gardenCountLW;
         s_GardenPlotMax = gardenMaxLW;
         s_MemberCount = memberCountLW;

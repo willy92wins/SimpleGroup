@@ -10,8 +10,7 @@
 
 // A construction is a base-building structure (fence, watchtower, shelter, the
 // vanilla flagpole) or one of the vanilla kits that spawn one. Constructions take
-// no furniture slot: the group may build them anywhere in its territory, out to
-// m_TerritoryRadiusMeters from its flag. Other mods' kits (IsBasebuildingKit)
+// no furniture slot. Other mods' kits (IsBasebuildingKit)
 // are not constructions, whatever they place.
 bool LFPG_IsConstruction(EntityAI ent)
 {

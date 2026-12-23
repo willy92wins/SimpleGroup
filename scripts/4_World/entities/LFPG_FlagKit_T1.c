@@ -88,7 +88,7 @@ class LFPG_FlagKit_T1 extends ItemBase
         // A placement predicate must never dissolve groups as a side effect.
         if (mgr.HasGroup(identity.GetPlainId()))
             return false;
-        if (mgr.IsPositionInTerritory(position))
+        if (mgr.IsTooCloseForNewFlag(position))
             return false;
         #else
         if (LFPG_ClientGroupCache.HasGroup())

@@ -23,6 +23,19 @@ modded class MissionServer
         LFPG_Log.Info("MissionServer initialized.");
     }
 
+    // A stored character that wakes up in another group's base is moved out before
+    // the player controls it. New characters come through OnClientNewEvent.
+    override void OnClientReadyEvent(PlayerIdentity identity, PlayerBase player)
+    {
+        bool expelled = false;
+        LFPG_GroupManager mgr = LFPG_GroupManager.Get();
+        if (mgr && identity && player && player.IsAlive())
+            expelled = mgr.ExpelOnLogin(player, identity.GetPlainId());
+        super.OnClientReadyEvent(identity, player);
+        if (expelled)
+            mgr.WarnExpelled(player);
+    }
+
     override void OnClientDisconnectedEvent(PlayerIdentity identity, PlayerBase player, int logoutTime, bool authFailed)
     {
         if (identity && player)
