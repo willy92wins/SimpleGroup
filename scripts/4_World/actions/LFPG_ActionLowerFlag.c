@@ -61,25 +61,6 @@ class LFPG_ActionLowerFlag extends ActionContinuousBase
         if (!flag)
             return false;
 
-        // Ceder a acciones de upgrade SOLO cuando la upgrade realmente pasaria.
-        // Si el jugador tiene la herramienta pero faltan materiales en los slots,
-        // NO ceder — mostrar LowerFlag en su lugar.
-        EntityAI handsEntity = player.GetHumanInventory().GetEntityInHands();
-        if (handsEntity)
-        {
-            // FIX I-8: via ToolMatcher para aceptar variantes mod
-            if (LFPG_IsSledgeHammer(handsEntity) && flag.GetTier() == 1 && LFPG_ActionGuards.IsPlayerInFlagGroup(player, flag))
-            {
-                if (LFPG_ActionGuards.HasT2UpgradeMaterials(flag))
-                    return false;
-            }
-            if (LFPG_IsPickaxe(handsEntity) && flag.GetTier() == 2 && LFPG_ActionGuards.IsPlayerInFlagGroup(player, flag))
-            {
-                if (LFPG_ActionGuards.HasT3UpgradeMaterials(flag))
-                    return false;
-            }
-        }
-
         // Bandera no completamente bajada (SyncVar, disponible ambos lados)
         if (flag.m_RaiseProgressNet <= 0.0)
             return false;

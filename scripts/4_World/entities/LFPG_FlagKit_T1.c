@@ -88,7 +88,7 @@ class LFPG_FlagKit_T1 extends ItemBase
         // A placement predicate must never dissolve groups as a side effect.
         if (mgr.HasGroup(identity.GetPlainId()))
             return false;
-        if (mgr.IsPositionInTerritory(position))
+        if (mgr.IsTooCloseForNewFlag(position))
             return false;
         #else
         if (LFPG_ClientGroupCache.HasGroup())
@@ -134,7 +134,7 @@ class LFPG_FlagKit_T1 extends ItemBase
 
         string playerUID = identity.GetPlainId();
         string tempName = LFPG_GroupData.GenerateTempName(playerUID);
-        string groupID = mgr.CreateGroup(playerUID, identity.GetName(), tempName, flag);
+        string groupID = mgr.CreateGroup(playerUID, identity.GetName(), tempName, flag, true);
         if (groupID == "")
         {
             flag.SetSkipDissolveOnDelete();

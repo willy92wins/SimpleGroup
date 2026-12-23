@@ -49,6 +49,9 @@ class LFPG_FlagBase extends ItemBase
     // AUDIT #10 L1-F05: estado calculado sin config, pendiente de rehacer.
     protected bool m_ConfigReinitQueued;
     protected bool m_FullRaisePendingConfig;
+    // The first phase this entity applies (placement, streaming in) is set at
+    // once; later changes animate. The T1 model starts down (initPhase 1).
+    protected bool m_AnimPhaseApplied;
     protected bool m_GroupLifetimeLogged;
     protected bool m_FailedLoadLifetimeLogged;
     // Filled by OnStoreLoad. Copied onto the live fields in AfterStoreLoad,
@@ -98,6 +101,26 @@ class LFPG_FlagBase extends ItemBase
 
         #ifdef SERVER
         SetAllowDamage(false);
+        #endif
+    }
+
+    override void EEInit()
+    {
+        super.EEInit();
+        #ifdef SERVER
+        // Also covers low-tier flags spawned outside CreateGroup/AfterStoreLoad
+        // (e.g. admin spawn): with m_LowTierFlagFixed = 1 they never offer
+        // Raise/Lower. Only the low tiers are touched, so T3 and the option at 0
+        // keep the historical initial SyncVar value until AfterStoreLoad/CreateGroup.
+        if (GetTier() <= 2)
+        {
+            LFPG_TerritoryConfig lowTierCfg = GetTerritoryConfig();
+            if (lowTierCfg && lowTierCfg.m_LowTierFlagFixed == 1)
+            {
+                m_FlagActionsEnabledNet = false;
+                SetSynchDirty();
+            }
+        }
         #endif
     }
 
@@ -551,6 +574,14 @@ class LFPG_FlagBase extends ItemBase
 
         float vanillaPhase = 1.0 - raiseProgress;
         string animName = "flag_mast";
+        if (!m_AnimPhaseApplied)
+        {
+            // A flag placed raised appears at the top instead of climbing up from
+            // its model's initial phase.
+            m_AnimPhaseApplied = true;
+            SetAnimationPhaseNow(animName, vanillaPhase);
+            return;
+        }
         SetAnimationPhase(animName, vanillaPhase);
     }
 
@@ -944,9 +975,8 @@ class LFPG_FlagBase extends ItemBase
         AddAction(LFPG_ActionLowerFlag);
         AddAction(LFPG_ActionInvite);
         AddAction(LFPG_ActionJoinGroup);
-        AddAction(LFPG_ActionDestroyFlag);
-        AddAction(LFPG_ActionUpgradeT2);
-        AddAction(LFPG_ActionUpgradeT3);
+        // LFPG_ActionDestroyFlag uses ContinuousDefaultActionInput (left click),
+        // so it is registered on PlayerBase like the upgrades (LFPG_ModdedPlayerBase.c).
     }
 
     // ========================================================================

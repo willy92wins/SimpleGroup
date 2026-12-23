@@ -137,7 +137,7 @@ modded class ActionDeployObject
                     // OnFinishProgressServer. Only report an actual, reachable overlap.
                     if (blocked && flagKit && kitMgr && flagKit.LFPG_IsPlacementInReach(action_data.m_Player, pos))
                     {
-                        if (kitMgr.IsPositionInTerritory(pos))
+                        if (kitMgr.IsTooCloseForNewFlag(pos))
                             kitMgr.SendErrorToPlayer(action_data.m_Player.GetIdentity(), action_data.m_Player, LFPG_GetBlockReasonMsg(LFPG_BLOCK_OTHER_TERRITORY));
                     }
                     return !blocked;
@@ -183,8 +183,7 @@ bool LFPG_IsDeployBlockedClient(ItemBase item, vector pos)
     if (!LFPG_ClientGroupCache.HasGroup())
         return true;
 
-    // A construction kit may go anywhere in the territory and takes no slot.
-    if (!LFPG_ClientGroupCache.IsInPlacementZone(pos, item))
+    if (!LFPG_ClientGroupCache.IsInBuildZone(pos))
         return true;
 
     if (LFPG_ClientGroupCache.IsNearOtherTerritory(pos))
@@ -231,6 +230,8 @@ bool LFPG_IsDeployBlockedServer(PlayerBase player, ItemBase item, vector pos)
     {
         if (groupID != "")
             return mgr.IsPositionInOtherTerritory(pos, groupID);
+        if (LFPG_FlagKit_T1.Cast(item))
+            return mgr.IsTooCloseForNewFlag(pos);
         // Sin grupo: cualquier territorio existente es ajeno
         return mgr.IsPositionInTerritory(pos);
     }
@@ -239,8 +240,7 @@ bool LFPG_IsDeployBlockedServer(PlayerBase player, ItemBase item, vector pos)
     if (groupID == "")
         return true;
 
-    // A construction kit may go anywhere in the territory and takes no slot.
-    if (!mgr.IsInPlacementZone(playerUID, pos, item))
+    if (!mgr.IsInBuildZone(playerUID, pos))
         return true;
 
     if (mgr.IsPositionInOtherTerritory(pos, groupID))

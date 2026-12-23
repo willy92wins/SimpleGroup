@@ -46,8 +46,6 @@ class LFPG_ClientGroupCache
 
     // FIX 4: Build radius sincronizado desde server
     static float s_BuildRadiusSq;
-    // Territory radius: where constructions may stand.
-    static float s_TerritoryRadiusSq;
 
     // Config flags sincronizados
     static bool s_EnablePlots;
@@ -93,8 +91,7 @@ class LFPG_ClientGroupCache
         s_FlagPosition = vector.Zero;
         s_FlagRaiseProgress = 0.0;
         s_HasGroup = false;
-        s_BuildRadiusSq = 900.0;
-        s_TerritoryRadiusSq = 90000.0;
+        s_BuildRadiusSq = 5625.0;
         s_EnablePlots = true;
         s_EnableGreenhouseAsPlot = false;
         // FIX M-24: invalidar cache del handle
@@ -165,7 +162,7 @@ class LFPG_ClientGroupCache
         ItemBase item = ItemBase.Cast(ent);
         if (item && item.LFPG_IsUnprotected())
             return false;
-        return IsInPlacementZone(ent.GetPosition(), ent);
+        return IsInBuildZone(ent.GetPosition());
     }
 
     // Same icon while placing: off when the placement would be over the limit.
@@ -175,7 +172,7 @@ class LFPG_ClientGroupCache
             return false;
         if (LFPG_IsFurniturePlacementExempt(projected, s_FurnitureExcludedTypes))
             return false;
-        if (!IsInPlacementZone(projected.GetPosition(), projected))
+        if (!IsInBuildZone(projected.GetPosition()))
             return false;
         if (LFPG_IsConstruction(projected))
             return true;
@@ -204,6 +201,25 @@ class LFPG_ClientGroupCache
         return (localUID == s_LeaderUID);
     }
 
+    // El jugador local es admin del grupo (el lider nunca lo es).
+    static bool IsAdmin()
+    {
+        string localUID = GetLocalUID();
+        if (localUID == "" || !s_HasGroup || !s_Members)
+            return false;
+        if (localUID == s_LeaderUID)
+            return false;
+        int count = s_Members.Count();
+        int i;
+        for (i = 0; i < count; i = i + 1)
+        {
+            LFPG_MemberData md = s_Members[i];
+            if (md && md.m_PlayerUID == localUID && md.m_IsAdmin)
+                return true;
+        }
+        return false;
+    }
+
     // Check rapido de build zone - O(1), sin sqrt
     // FIX 4: usa s_BuildRadiusSq sincronizado en vez de hardcoded
     static bool IsInBuildZone(vector buildPos)
@@ -219,30 +235,6 @@ class LFPG_ClientGroupCache
         float distSq = (dx * dx) + (dz * dz);
 
         return (distSq < s_BuildRadiusSq);
-    }
-
-    // Same as IsInBuildZone, out to the territory radius (constructions).
-    static bool IsInTerritoryZone(vector buildPos)
-    {
-        if (!s_HasGroup)
-            return false;
-
-        if (s_FlagRaiseProgress <= 0.0)
-            return false;
-
-        float dx = buildPos[0] - s_FlagPosition[0];
-        float dz = buildPos[2] - s_FlagPosition[2];
-        float distSq = (dx * dx) + (dz * dz);
-
-        return (distSq < s_TerritoryRadiusSq);
-    }
-
-    // The zone a placement of ent needs: territory for a construction.
-    static bool IsInPlacementZone(vector buildPos, EntityAI ent)
-    {
-        if (LFPG_IsConstruction(ent))
-            return IsInTerritoryZone(buildPos);
-        return IsInBuildZone(buildPos);
     }
 
     // FIX 3: Verifica si una entidad bandera en el mundo es la de nuestro grupo
@@ -379,15 +371,16 @@ class LFPG_ClientGroupCache
             return;
 
         string title = "#STR_LFPG_MOD_NAME";
-        // The toast always shows: the chat can be hidden in the options, by the
-        // server or by another mod's chat, and then a chat line reaches no one.
-        string icon = "set:dayz_gui image:ui_info";
-        NotificationSystem.AddNotificationExtended(duration, title, msg, icon);
-
-        // In chat mode the line also stays in the chat history.
+        // Chat is the normal channel. A dropdown notification is used only when
+        // the admin enables notifications (EnabledNotifications == 1) or when
+        // the player hid game messages, where chat reaches no one. Never both.
         bool chatHidden = g_Game.GetProfileOption(EDayZProfilesOptions.GAME_MESSAGES);
         if (s_EnabledNotifications || chatHidden)
+        {
+            string icon = "set:dayz_gui image:ui_info";
+            NotificationSystem.AddNotificationExtended(duration, title, msg, icon);
             return;
+        }
 
         string line = "[" + Widget.TranslateString(title) + "] ";
         line = line + Widget.TranslateString(msg);
@@ -670,10 +663,15 @@ class LFPG_ClientGroupCache
             bool memberOnline = true;
             ctx.Read(memberOnline);
 
+            bool memberIsAdmin = false;
+            if (!ctx.Read(memberIsAdmin))
+                return;
+
             LFPG_MemberData md = new LFPG_MemberData();
             md.m_PlayerUID = memberUID;
             md.m_PlayerName = memberName;
             md.m_IsOnline = memberOnline;
+            md.m_IsAdmin = memberIsAdmin;
             s_Members.Insert(md);
         }
 
@@ -686,10 +684,8 @@ class LFPG_ClientGroupCache
             return;
 
         // FIX 4: Build radius sincronizado
-        float buildRadiusSq = 900.0;
+        float buildRadiusSq = 5625.0;
         ctx.Read(buildRadiusSq);
-        float territoryRadiusSq = 90000.0;
-        ctx.Read(territoryRadiusSq);
 
         // FIX M4: Garden max sincronizado
         int gardenMax = 3;
@@ -712,7 +708,6 @@ class LFPG_ClientGroupCache
         s_MaxGroupSize = maxGroupSize;
         s_FlagPosition = flagPos;
         s_BuildRadiusSq = buildRadiusSq;
-        s_TerritoryRadiusSq = territoryRadiusSq;
         s_HasGroup = true;
 
         // Config flags
@@ -872,10 +867,8 @@ class LFPG_ClientGroupCache
             return;
 
         // FIX 4: Build radius sincronizado
-        float buildRadiusSq = 900.0;
+        float buildRadiusSq = 5625.0;
         ctx.Read(buildRadiusSq);
-        float territoryRadiusSq = 90000.0;
-        ctx.Read(territoryRadiusSq);
 
         // FIX AUDIT: Garden count/max en lightweight sync
         int gardenCountLW = 0;
@@ -904,7 +897,6 @@ class LFPG_ClientGroupCache
         s_FlagPosition = flagPos;
         s_FlagRaiseProgress = raiseProgress;
         s_BuildRadiusSq = buildRadiusSq;
-        s_TerritoryRadiusSq = territoryRadiusSq;
         s_GardenPlotCount = gardenCountLW;
         s_GardenPlotMax = gardenMaxLW;
         s_MemberCount = memberCountLW;

@@ -17,6 +17,9 @@ class LFPG_MemberData
     string m_PlayerUID;
     string m_PlayerName;
     int m_JoinTimestamp;
+    // Persisted group rank "admin". Additive field: files written before it
+    // existed load with false, and older builds ignore the extra JSON key.
+    bool m_IsAdmin;
 
     // Runtime only (no JSON, no persistence) - status online para UI
     [NonSerialized()]
@@ -27,6 +30,7 @@ class LFPG_MemberData
         m_PlayerUID = "";
         m_PlayerName = "";
         m_JoinTimestamp = 0;
+        m_IsAdmin = false;
         m_IsOnline = false;
     }
 
@@ -35,6 +39,7 @@ class LFPG_MemberData
         m_PlayerUID = uid;
         m_PlayerName = name;
         m_JoinTimestamp = timestamp;
+        m_IsAdmin = false;
     }
 };
 
@@ -183,6 +188,53 @@ class LFPG_GroupData
     bool IsLeader(string playerUID)
     {
         return (m_LeaderUID == playerUID);
+    }
+
+    // Admin del grupo. El lider nunca es admin, aunque un fichero editado
+    // traiga el campo activo en su miembro.
+    bool IsAdmin(string playerUID)
+    {
+        if (playerUID == m_LeaderUID)
+            return false;
+        int idx = FindMemberIndex(playerUID);
+        if (idx < 0)
+            return false;
+        LFPG_MemberData member = m_Members[idx];
+        if (!member)
+            return false;
+        return member.m_IsAdmin;
+    }
+
+    // Marca o desmarca admin a un miembro que no sea el lider.
+    bool SetAdmin(string playerUID, bool admin)
+    {
+        if (playerUID == m_LeaderUID)
+            return false;
+        int idx = FindMemberIndex(playerUID);
+        if (idx < 0)
+            return false;
+        LFPG_MemberData member = m_Members[idx];
+        if (!member)
+            return false;
+        member.m_IsAdmin = admin;
+        return true;
+    }
+
+    // Sucesor al irse el lider: el primer admin por orden de miembros y, si
+    // no hay ninguno, el miembro mas antiguo (comportamiento anterior).
+    string GetNextLeaderUID()
+    {
+        int i;
+        int count = m_Members.Count();
+        for (i = 0; i < count; i = i + 1)
+        {
+            LFPG_MemberData member = m_Members[i];
+            if (member && member.m_PlayerUID != m_LeaderUID && member.m_IsAdmin)
+            {
+                return member.m_PlayerUID;
+            }
+        }
+        return GetOldestMemberUID();
     }
 
     // Obtiene el miembro mas antiguo que NO sea el lider actual

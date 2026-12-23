@@ -111,7 +111,7 @@ modded class ItemBase
 
         // Basebuilding kits do not count as furniture, and neither does the
         // construction they spawn (LFPG_IsConstruction): constructions are bound only
-        // by the territory radius, checked in LFPG_IsDeployBlockedServer.
+        // by the build radius, checked in LFPG_IsDeployBlockedServer.
         if (IsBasebuildingKit())
             return;
 

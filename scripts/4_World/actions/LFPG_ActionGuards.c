@@ -3,6 +3,25 @@ class LFPG_ActionGuards
 {
     static const float FLAG_ACTION_MAX_DISTANCE = 5.0;
 
+    // T1 kit recipe (LFPG_CraftFlagKitT1): 1 LongWoodenStick + 1 Rag.
+    // Also returned when a T1 flag is dismantled.
+    static const string T1_KIT_STICK_CLASS = "LongWoodenStick";
+    static const int T1_KIT_STICK_COUNT = 1;
+    static const string T1_KIT_RAG_CLASS = "Rag";
+    static const int T1_KIT_RAG_COUNT = 1;
+
+    // T1 -> T2 upgrade recipe: 1 WoodenLog + 3 WoodenPlank + 10 Nail.
+    // The slots are the ones configured on LFPG_Flag_T1 (config.cpp:242-247).
+    static const string T2_RECIPE_LOG_CLASS = "WoodenLog";
+    static const string T2_RECIPE_LOG_SLOT = "LFPG_FlagLog";
+    static const int T2_RECIPE_LOG_COUNT = 1;
+    static const string T2_RECIPE_PLANKS_CLASS = "WoodenPlank";
+    static const string T2_RECIPE_PLANKS_SLOT = "LFPG_FlagPlanks";
+    static const int T2_RECIPE_PLANKS_COUNT = 3;
+    static const string T2_RECIPE_NAILS_CLASS = "Nail";
+    static const string T2_RECIPE_NAILS_SLOT = "LFPG_FlagNailsT2";
+    static const int T2_RECIPE_NAILS_COUNT = 10;
+
     static bool IsPlayerNearTarget(PlayerBase player, Object targetObj)
     {
         if (!player)
@@ -69,11 +88,11 @@ class LFPG_ActionGuards
     {
         if (!flag)
             return false;
-        if (!HasUpgradeQuantity(flag, "LFPG_FlagLog", 1))
+        if (!HasUpgradeQuantity(flag, T2_RECIPE_LOG_SLOT, T2_RECIPE_LOG_COUNT))
             return false;
-        if (!HasUpgradeQuantity(flag, "LFPG_FlagPlanks", 3))
+        if (!HasUpgradeQuantity(flag, T2_RECIPE_PLANKS_SLOT, T2_RECIPE_PLANKS_COUNT))
             return false;
-        return HasUpgradeQuantity(flag, "LFPG_FlagNailsT2", 10);
+        return HasUpgradeQuantity(flag, T2_RECIPE_NAILS_SLOT, T2_RECIPE_NAILS_COUNT);
     }
 
     static bool HasT3UpgradeMaterials(LFPG_FlagBase flag)
@@ -87,6 +106,8 @@ class LFPG_ActionGuards
         if (!HasUpgradeQuantity(flag, "LFPG_FlagNails", 60))
             return false;
         if (!HasUpgradeQuantity(flag, "LFPG_FlagStones", 10))
+            return false;
+        if (!HasUpgradeQuantity(flag, "LFPG_FlagPlatePieces", 4))
             return false;
 
         string slotBanner = "Material_FPole_Flag";

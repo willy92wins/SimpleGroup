@@ -66,6 +66,16 @@ class CfgSlots
         ghostIcon = "set:dayz_inventory image:stones";
         stackMax = 10;
     };
+    // Trozos de chapa del mod SurvivorStorage: su MetalPlatePieces declara este
+    // inventorySlot y la mejora T2->T3 consume 4.
+    class Slot_LFPG_FlagPlatePieces
+    {
+        name = "LFPG_FlagPlatePieces";
+        displayName = "$STR_LFPG_FLAGPLATEPIECES";
+        // Same icon as the vanilla MetalPlate slots (dayz_inventory.imageset "plates").
+        ghostIcon = "set:dayz_inventory image:plates";
+        stackMax = 4;
+    };
     // Electric T3 power slot (drawn by ProxyLFPG_FlagBattery, CfgNonAIVehicles below)
     class Slot_LFPG_FlagBattery
     {
@@ -249,7 +259,7 @@ class CfgVehicles
 
     // ========================================================================
     // LFPG_Flag_T2 — Tier 2
-    // Slots custom para upgrade a T3: 3 WoodenLog + 1 Rope + 60 Nail + 10 Stone
+    // Slots custom para upgrade a T3: 3 WoodenLog + 1 Rope + 60 Nail + 10 Stone + 4 trozos de chapa (SurvivorStorage)
     // Material_FPole_Flag: vanilla flag (any Flag_Base), required by the upgrade
     // to T3 and moved to the T3 by it; not drawn on the T2 model.
     // ========================================================================
@@ -268,6 +278,7 @@ class CfgVehicles
             "LFPG_FlagRope",
             "LFPG_FlagNails",
             "LFPG_FlagStones",
+            "LFPG_FlagPlatePieces",
             "Material_FPole_Flag"
         };
         class GUIInventoryAttachmentsProps
@@ -276,7 +287,7 @@ class CfgVehicles
             {
                 name = "Upgrade to T3";
                 description = "";
-                attachmentSlots[] = {"LFPG_FlagLogsT3", "LFPG_FlagRope", "LFPG_FlagNails", "LFPG_FlagStones", "Material_FPole_Flag"};
+                attachmentSlots[] = {"LFPG_FlagLogsT3", "LFPG_FlagRope", "LFPG_FlagNails", "LFPG_FlagStones", "LFPG_FlagPlatePieces", "Material_FPole_Flag"};
                 icon = "set:dayz_inventory image:cat_common_cargo";
             };
         };

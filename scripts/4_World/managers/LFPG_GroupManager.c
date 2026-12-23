@@ -1359,11 +1359,7 @@ class LFPG_GroupManager
 
         bool skipVehicles = m_Config.m_OverrideVehicleLifetime;
         vector refreshPos = flag.GetPosition();
-        // Constructions may stand anywhere in the territory, so the scan reaches the
-        // territory radius; past the build radius only constructions are refreshed.
         float refreshRadius = m_Config.m_BuildRadiusMeters;
-        if (m_Config.m_TerritoryRadiusMeters > refreshRadius)
-            refreshRadius = m_Config.m_TerritoryRadiusMeters;
 
         m_RecalObjectBuffer.Clear();
         m_RecalCargoBuffer.Clear();
@@ -1404,15 +1400,6 @@ class LFPG_GroupManager
             // their own lifetime. Vehicles stay under the rule above.
             if (!Transport.Cast(refreshEnt) && m_Config.IsTypeExcludedFromFurniture(refreshEnt))
                 continue;
-            // Constructions themselves, not loose kits, reach the territory radius.
-            if (!BaseBuildingBase.Cast(refreshEnt))
-            {
-                vector refreshEntPos = refreshEnt.GetPosition();
-                float refreshDx = refreshEntPos[0] - refreshPos[0];
-                float refreshDz = refreshEntPos[2] - refreshPos[2];
-                if ((refreshDx * refreshDx) + (refreshDz * refreshDz) > m_Config.m_BuildRadiusSq)
-                    continue;
-            }
 
             float lifeMax = refreshEnt.GetLifetimeMax();
             if (lifeMax < lifeThreshold)
@@ -1720,29 +1707,8 @@ class LFPG_GroupManager
     {
         if (!m_Config)
             return false;
-        return IsInOwnZone(playerUID, buildPos, m_Config.m_BuildRadiusSq);
-    }
+        float radiusSq = m_Config.m_BuildRadiusSq;
 
-    // Constructions (LFPG_IsConstruction) may stand anywhere in the group's
-    // territory: same checks as IsInBuildZone, out to m_TerritoryRadiusMeters.
-    bool IsInTerritoryZone(string playerUID, vector buildPos)
-    {
-        if (!m_Config)
-            return false;
-        return IsInOwnZone(playerUID, buildPos, m_Config.m_TerritoryRadiusSq);
-    }
-
-    // The zone a placement of ent needs: territory for a construction, build
-    // radius for everything else.
-    bool IsInPlacementZone(string playerUID, vector buildPos, EntityAI ent)
-    {
-        if (LFPG_IsConstruction(ent))
-            return IsInTerritoryZone(playerUID, buildPos);
-        return IsInBuildZone(playerUID, buildPos);
-    }
-
-    protected bool IsInOwnZone(string playerUID, vector buildPos, float radiusSq)
-    {
         // 1. Lookup grupo del jugador - O(1)
         if (!m_PlayerToGroup.Contains(playerUID))
             return false;
@@ -1784,10 +1750,21 @@ class LFPG_GroupManager
     }
 
     // ========================================================================
-    // TERRITORY CHECK - ?Hay otra bandera a <500m de esta posicion?
-    // Usa cache, NO GetObjectsAtPosition
+    // TERRITORY CHECK - ?Cae esta posicion en la zona de alguna bandera?
+    // Cuenta tambien las bajadas y las abandonadas. Usa cache, NO GetObjectsAtPosition
     // ========================================================================
     bool IsPositionInTerritory(vector pos)
+    {
+        return IsFlagWithin(pos, m_Config.m_BuildRadiusMeters);
+    }
+
+    // A new flag keeps two radii from every other one, so that zones never overlap.
+    bool IsTooCloseForNewFlag(vector pos)
+    {
+        return IsFlagWithin(pos, 2.0 * m_Config.m_BuildRadiusMeters);
+    }
+
+    protected bool IsFlagWithin(vector pos, float radius)
     {
         int i;
         int count = m_FlagPositions.Count();
@@ -1799,7 +1776,7 @@ class LFPG_GroupManager
                 float tdx = pos[0] - cache.m_Position[0];
                 float tdz = pos[2] - cache.m_Position[2];
                 float distSq = (tdx * tdx) + (tdz * tdz);
-                if (distSq < m_Config.m_TerritoryRadiusSq)
+                if (distSq < radius * radius)
                     return true;
             }
         }
@@ -1807,21 +1784,207 @@ class LFPG_GroupManager
     }
 
     // ========================================================================
+    // EXPULSION - nobody logs out or connects inside another group's base.
+    //   logout: saved outside m_LogoutExpelRadiusMeters when the logout is final
+    //   login:  moved outside m_BuildRadiusMeters + 5 before the player takes control
+    // ========================================================================
+
+    // Group whose raised flag is within radius (XZ) of pos, "" if
+    // none. ownGroupID never matches. Only flags of loaded groups count.
+    protected string FindExpelGroup(vector pos, string ownGroupID, float radius, out vector flagPos)
+    {
+        float bestDistSq = radius * radius;
+        string bestGroupID = "";
+        int i;
+        int count = m_GroupFlags.Count();
+        for (i = 0; i < count; i = i + 1)
+        {
+            string groupID = m_GroupFlags.GetKey(i);
+            if (groupID == ownGroupID || !m_Groups.Contains(groupID))
+                continue;
+            LFPG_FlagBase flag = m_GroupFlags.GetElement(i);
+            if (!flag)
+                continue;
+            vector candidate = flag.GetPosition();
+            float dx = pos[0] - candidate[0];
+            float dz = pos[2] - candidate[2];
+            float distSq = (dx * dx) + (dz * dz);
+            if (distSq >= bestDistSq)
+                continue;
+            if (flag.ComputeCurrentRaiseProgress() <= 0.0)
+                continue;
+            bestDistSq = distSq;
+            bestGroupID = groupID;
+            flagPos = candidate;
+        }
+        return bestGroupID;
+    }
+
+    // Dry, fairly level, unobstructed ground outside every foreign flag's radius.
+    protected bool IsExpelSpot(vector pos, string ownGroupID, float radius, PlayerBase player)
+    {
+        float worldSize = GetGame().GetWorld().GetWorldSize();
+        if (pos[0] < 1.0 || pos[2] < 1.0 || pos[0] > worldSize - 1.0 || pos[2] > worldSize - 1.0)
+            return false;
+        if (GetGame().SurfaceIsSea(pos[0], pos[2]) || GetGame().SurfaceIsPond(pos[0], pos[2]))
+            return false;
+        vector normal = GetGame().SurfaceGetNormal(pos[0], pos[2]);
+        if (normal[1] < 0.8)
+            return false;
+        // A floor or roof over the terrain here: the spot is inside a building.
+        if (Math.AbsFloat(GetGame().SurfaceRoadY(pos[0], pos[2]) - pos[1]) > 0.5)
+            return false;
+        vector otherFlag;
+        if (FindExpelGroup(pos, ownGroupID, radius, otherFlag) != "")
+            return false;
+
+        array<Object> excluded = new array<Object>;
+        excluded.Insert(player);
+        // 1 m wide and 1.6 m tall, from 0.3 m above the ground.
+        return !GetGame().IsBoxColliding(pos + "0 1.1 0", vector.Zero, "1 1.6 1", excluded);
+    }
+
+    // Nearest valid spot from radius + margin outwards, starting straight away from the flag.
+    protected bool FindExpelSpot(vector playerPos, vector flagPos, string ownGroupID, float radius, float margin, PlayerBase player, out vector spot)
+    {
+        float startAngle = Math.RandomFloat(0.0, Math.PI2);
+        float dx = playerPos[0] - flagPos[0];
+        float dz = playerPos[2] - flagPos[2];
+        if ((dx * dx) + (dz * dz) > 1.0)
+            startAngle = Math.Atan2(dz, dx);
+
+        int ring;
+        int step;
+        float distance = radius + margin;
+        for (ring = 0; ring < 8; ring = ring + 1)
+        {
+            for (step = 0; step < 24; step = step + 1)
+            {
+                // 0, +15, -15, +30, -30... degrees from the starting direction.
+                int offset = (step + 1) / 2;
+                if (step % 2 == 0)
+                    offset = -offset;
+                float angle = startAngle + Math.PI2 * offset / 24.0;
+                spot[0] = flagPos[0] + Math.Cos(angle) * distance;
+                spot[2] = flagPos[2] + Math.Sin(angle) * distance;
+                spot[1] = GetGame().SurfaceY(spot[0], spot[2]);
+                if (IsExpelSpot(spot, ownGroupID, radius, player))
+                    return true;
+            }
+            distance = distance + 10.0 + 10.0 * ring;
+        }
+        return false;
+    }
+
+    // Called when the logout is final, before the character is saved.
+    void ExpelOnLogout(PlayerBase player, string playerUID)
+    {
+        if (!m_Config || m_Config.m_LogoutExpelRadiusMeters <= 0)
+            return;
+        ExpelFromBase(player, playerUID, m_Config.m_LogoutExpelRadiusMeters, 0.5, "Logout");
+    }
+
+    // Called for a stored character before its player takes control of it. True when
+    // it was moved: the caller warns the player once the client controls it.
+    bool ExpelOnLogin(PlayerBase player, string playerUID)
+    {
+        if (!m_Config)
+            return false;
+        if (!m_BootAuditDone)
+        {
+            GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).CallLater(RetryExpelOnLogin, 1000, false, player, playerUID);
+            return false;
+        }
+        return ExpelFromBase(player, playerUID, m_Config.m_BuildRadiusMeters + 5.0, 0.5, "Login");
+    }
+
+    // The player connected before the groups were checked after a boot.
+    void RetryExpelOnLogin(PlayerBase player, string playerUID)
+    {
+        if (!player || !player.IsAlive())
+            return;
+        if (ExpelOnLogin(player, playerUID))
+            WarnExpelled(player);
+    }
+
+    // Vanilla's own notice for a character moved while it was offline.
+    void WarnExpelled(PlayerBase player)
+    {
+        PlayerIdentity identity = player.GetIdentity();
+        if (identity)
+            GetGame().RPCSingleParam(player, ERPCs.RPC_WARNING_TELEPORT, null, true, identity);
+    }
+
+    protected bool ExpelFromBase(PlayerBase player, string playerUID, float radius, float margin, string moment)
+    {
+        // Without a trusted group list every member would look like an outsider.
+        if (!m_BootAuditDone || m_GroupsLoadFailed || m_IsShuttingDown)
+            return false;
+
+        vector fromPos = player.GetWorldPosition();
+        string ownGroupID = GetPlayerGroupID(playerUID);
+        vector flagPos;
+        string groupID = FindExpelGroup(fromPos, ownGroupID, radius, flagPos);
+        if (groupID == "")
+            return false;
+        if (playerUID == "")
+        {
+            LFPG_Log.Error(moment + " expulsion skipped near group " + groupID + ": the player's id is unknown.");
+            return false;
+        }
+
+        vector spot;
+        if (!FindExpelSpot(fromPos, flagPos, ownGroupID, radius, margin, player, spot))
+        {
+            LFPG_Log.Error(moment + " expulsion: no free spot around " + flagPos.ToString() + "; " + playerUID + " stays inside group " + groupID + ".");
+            return false;
+        }
+
+        // SetPosition on a seated player would be relative to the vehicle.
+        Transport transport = Transport.Cast(player.GetParent());
+        if (transport)
+        {
+            int seat = transport.CrewMemberIndex(player);
+            if (seat >= 0)
+                transport.CrewGetOut(seat);
+            // CrewGetOut frees the seat but leaves the player attached for now.
+            if (player.GetParent())
+                player.UnlinkFromLocalSpace();
+        }
+        // Still attached: a relative position could be saved far off the map.
+        if (player.GetParent())
+        {
+            LFPG_Log.Error(moment + " expulsion: " + playerUID + " is still attached to " + player.GetParent().ClassName() + "; stays inside group " + groupID + ".");
+            return false;
+        }
+
+        player.SetPosition(spot);
+        vector movedTo = player.GetWorldPosition();
+        if (vector.DistanceSq(movedTo, spot) > 4.0)
+        {
+            player.SetPosition(fromPos);
+            LFPG_Log.Error(moment + " expulsion: " + playerUID + " did not move out of group " + groupID + "; ended at " + movedTo.ToString() + ", put back at " + fromPos.ToString() + ".");
+            return false;
+        }
+        LFPG_Log.Info(moment + " expulsion: " + playerUID + " moved from " + fromPos.ToString() + " to " + spot.ToString() + ", outside group " + groupID + ".");
+        PluginAdminLog adminLog = PluginAdminLog.Cast(GetPlugin(PluginAdminLog));
+        if (adminLog)
+            adminLog.PlayerTeleportedLog(player, fromPos, spot, moment + " in another group's territory");
+        return true;
+    }
+
+    // ========================================================================
     // FIND GROUP BY POSITION - Helper para ModdedBBB y ModdedGardenPlot
     // FIX I-24: Retorna el groupID cuya distancia sea MENOR (no el primero)
     //           para consistencia cuando hay builds solapadas.
     // ========================================================================
-    // territory=true searches out to the territory radius: the owner of a
-    // construction, which may stand anywhere in its group's territory.
-    string FindGroupIDAtPosition(vector pos, bool territory = false)
+    string FindGroupIDAtPosition(vector pos)
     {
         if (!m_Config)
             return "";
 
         string bestGroupID = "";
         float bestDistSq = m_Config.m_BuildRadiusSq;
-        if (territory)
-            bestDistSq = m_Config.m_TerritoryRadiusSq;
 
         int j;
         int cnt = m_FlagPositions.Count();
@@ -2366,8 +2529,10 @@ class LFPG_GroupManager
     // GROUP CRUD OPERATIONS
     // ========================================================================
 
-    // Crear grupo: jugador sin grupo coloca bandera
-    string CreateGroup(string playerUID, string playerName, string groupName, LFPG_FlagBase flag)
+    // Crear grupo: jugador sin grupo coloca bandera o reclama una abandonada.
+    // freshPlacement: true solo cuando la bandera acaba de colocarse (kit T1); una
+    // reclamacion (RegisterTerritory) lo deja en false para no rellenar su tiempo.
+    string CreateGroup(string playerUID, string playerName, string groupName, LFPG_FlagBase flag, bool freshPlacement = false)
     {
         if (!CanMutateGroups())
             return "";
@@ -2435,9 +2600,12 @@ class LFPG_GroupManager
         // Establecer SyncVar de acciones habilitadas segun config del tier
         flag.InitFlagActionsEnabled();
 
-        // Auto-raise: toda bandera recien creada empieza completamente subida.
-        // Decae con el tiempo segun la duracion del tier.
-        flag.SetFullyRaised();
+        // Auto-raise: una bandera recien colocada empieza completamente subida.
+        // Decae con el tiempo segun la duracion del tier. Con m_LowTierFlagFixed = 1
+        // reclamar una bandera abandonada T1/T2 no la rellena; la T3 y la opcion a 0
+        // conservan el comportamiento historico de izarla tambien al reclamar.
+        if (freshPlacement || !m_Config || m_Config.m_LowTierFlagFixed != 1 || flag.GetTier() >= 3)
+            flag.SetFullyRaised();
 
         // Persistir
         RequestSave();
@@ -2601,7 +2769,7 @@ class LFPG_GroupManager
         // FIX AUDIT: the flag goes down visually and the ghost build zone goes off.
         abandonedFlag.ResetRaiseProgress();
 
-        // Keep blocking new flags near it (IsPositionInTerritory).
+        // Keep blocking new flags near it (IsTooCloseForNewFlag).
         UpdateFlagPositionCache(LFPG_ABANDONED_GROUP, abandonedPos, 0.0, abandonedTier);
 
         string abandonMsg = "Flag abandoned at ";
@@ -2697,7 +2865,7 @@ class LFPG_GroupManager
         // Si era el lider Y quedan miembros -> traspasar liderazgo
         if (wasLeader && group.GetMemberCount() > 0)
         {
-            string newLeaderUID = group.GetOldestMemberUID();
+            string newLeaderUID = group.GetNextLeaderUID();
             if (newLeaderUID != "")
             {
                 group.m_LeaderUID = newLeaderUID;
@@ -2710,6 +2878,14 @@ class LFPG_GroupManager
                 {
                     group.m_LeaderUID = first.m_PlayerUID;
                 }
+            }
+            // El nuevo lider pierde el rango admin.
+            int promotedIdx = group.FindMemberIndex(group.m_LeaderUID);
+            if (promotedIdx >= 0)
+            {
+                LFPG_MemberData promoted = group.m_Members[promotedIdx];
+                if (promoted)
+                    promoted.m_IsAdmin = false;
             }
         }
 
@@ -2770,6 +2946,15 @@ class LFPG_GroupManager
         if (!group.IsMember(newLeaderUID))
             return false;
 
+        // Convertirse en lider hace perder el rango admin (antes de cambiar
+        // m_LeaderUID, porque SetAdmin nunca toca al lider actual).
+        int newLeaderIdx = group.FindMemberIndex(newLeaderUID);
+        if (newLeaderIdx >= 0)
+        {
+            LFPG_MemberData newLeaderMember = group.m_Members[newLeaderIdx];
+            if (newLeaderMember)
+                newLeaderMember.m_IsAdmin = false;
+        }
         group.m_LeaderUID = newLeaderUID;
         MarkDirty();
 
@@ -3207,6 +3392,10 @@ class LFPG_GroupManager
             userRpc = true;
         else if (rpcType == LFPG_RPC_C2S_SET_PANEL_NAME)
             userRpc = true;
+        else if (rpcType == LFPG_RPC_C2S_GRANT_ADMIN)
+            userRpc = true;
+        else if (rpcType == LFPG_RPC_C2S_REVOKE_ADMIN)
+            userRpc = true;
 
         if (!userRpc)
             return;
@@ -3312,6 +3501,14 @@ class LFPG_GroupManager
         {
             HandleRequestTransfer(sender, ctx, flag);
         }
+        else if (rpc_type == LFPG_RPC_C2S_GRANT_ADMIN)
+        {
+            HandleRequestSetAdmin(sender, ctx, true);
+        }
+        else if (rpc_type == LFPG_RPC_C2S_REVOKE_ADMIN)
+        {
+            HandleRequestSetAdmin(sender, ctx, false);
+        }
         else if (rpc_type == LFPG_RPC_C2S_REQUEST_GROUP_DATA)
         {
             HandleRequestGroupData(sender, ctx, flag);
@@ -3352,13 +3549,19 @@ class LFPG_GroupManager
         if (!group)
             return;
 
-        // Solo el lider puede renombrar
-        if (!group.IsLeader(senderUID))
+        // Solo el lider o un admin pueden renombrar (el lider conserva la
+        // prioridad; el admin tiene los poderes del lider salvo los reservados).
+        if (!group.IsLeader(senderUID) && !group.IsAdmin(senderUID))
             return;
 
         // A real name is final. The dialog is only offered while the name is still #TEMP#.
+        // The leader and an admin can have the dialog open at once: the second request
+        // gets OK so its dialog closes; the group sync shows the name already chosen.
         if (!IsTempGroupName(group.m_GroupName))
+        {
+            SendNameResult(sender, flag, LFPG_NAME_OK);
             return;
+        }
 
         // Validar nombre
         int result = ValidateGroupName(newName);
@@ -3406,18 +3609,69 @@ class LFPG_GroupManager
             return;
 
         LFPG_GroupData group = m_Groups.Get(groupID);
-        if (!group || !group.IsLeader(senderUID))
+        if (!group)
+            return;
+
+        bool senderIsLeader = group.IsLeader(senderUID);
+        if (!senderIsLeader && !group.IsAdmin(senderUID))
             return;
 
         string targetUID = "";
         if (!ctx.Read(targetUID))
+            return;
+        if (targetUID == "")
             return;
 
         // No puedes kickearte a ti mismo
         if (targetUID == senderUID)
             return;
 
+        if (!group.IsMember(targetUID))
+            return;
+
+        // Un admin puede echar a otro admin, pero nadie echa al lider.
+        if (group.IsLeader(targetUID))
+            return;
+
         RemoveMember(groupID, targetUID);
+    }
+
+    // Dar o quitar admin. Solo el lider del grupo; fail-closed en todo lo demas.
+    protected void HandleRequestSetAdmin(PlayerIdentity sender, ParamsReadContext ctx, bool admin)
+    {
+        string senderUID = sender.GetPlainId();
+        if (senderUID == "")
+            return;
+        string groupID = GetPlayerGroupID(senderUID);
+        if (groupID == "")
+            return;
+
+        LFPG_GroupData group = m_Groups.Get(groupID);
+        if (!group || !group.IsLeader(senderUID))
+            return;
+
+        string targetUID = "";
+        if (!ctx.Read(targetUID))
+            return;
+        if (targetUID == "" || targetUID == senderUID)
+            return;
+        if (!group.IsMember(targetUID))
+            return;
+        if (group.IsLeader(targetUID))
+            return;
+
+        int targetIdx = group.FindMemberIndex(targetUID);
+        if (targetIdx < 0)
+            return;
+        LFPG_MemberData member = group.m_Members[targetIdx];
+        if (!member)
+            return;
+        if (member.m_IsAdmin == admin)
+            return;
+
+        member.m_IsAdmin = admin;
+        RequestSave();
+        SendGroupSyncUpdateToMembers(group, LFPG_SYNC_ADMIN_CHANGED);
     }
 
     protected void HandleRequestTransfer(PlayerIdentity sender, ParamsReadContext ctx, LFPG_FlagBase flag)
@@ -3607,6 +3861,7 @@ class LFPG_GroupManager
                     }
                 }
                 rpc.Write(isOnline);
+                rpc.Write(member.m_IsAdmin);
             }
         }
 
@@ -3629,7 +3884,6 @@ class LFPG_GroupManager
 
         // Config values sincronizados (m_Config garantizado por Init)
         rpc.Write(m_Config.m_BuildRadiusSq);
-        rpc.Write(m_Config.m_TerritoryRadiusSq);
         rpc.Write(m_Config.m_MaxGardenPlotsPerFlag);
         rpc.Write(m_Config.m_MaxGroupSize);
 
@@ -3758,7 +4012,6 @@ class LFPG_GroupManager
         }
 
         rpc.Write(m_Config.m_BuildRadiusSq);
-        rpc.Write(m_Config.m_TerritoryRadiusSq);
         rpc.Write(group.m_GardenPlotCount);
         rpc.Write(m_Config.m_MaxGardenPlotsPerFlag);
         rpc.Write(group.GetMemberCount());
@@ -3951,11 +4204,7 @@ class LFPG_GroupManager
             return;
 
         vector pos = flag.GetPosition();
-        // Constructions reach the territory radius; everything else stays within
-        // the build radius (checked per object below).
         float radius = m_Config.m_BuildRadiusMeters;
-        if (m_Config.m_TerritoryRadiusMeters > radius)
-            radius = m_Config.m_TerritoryRadiusMeters;
         string ownerGroupID = group.m_GroupID;
 
         m_RecalObjectBuffer.Clear();
@@ -3981,10 +4230,7 @@ class LFPG_GroupManager
                 continue;
 
             // Verificar que pertenece a ESTE grupo (evita danyo colateral con bases cercanas).
-            // A construction belongs to the nearest flag within the territory radius;
-            // anything else to the nearest within the build radius.
-            bool isConstruction = (BaseBuildingBase.Cast(obj) != null);
-            string objOwner = FindGroupIDAtPosition(ent.GetPosition(), isConstruction);
+            string objOwner = FindGroupIDAtPosition(ent.GetPosition());
             if (objOwner != ownerGroupID)
                 continue;
 
@@ -3994,13 +4240,6 @@ class LFPG_GroupManager
                 GetGame().ObjectDelete(obj);
                 continue;
             }
-
-            // Past the build radius only constructions are the group's.
-            vector destroyPos = ent.GetPosition();
-            float destroyDx = destroyPos[0] - pos[0];
-            float destroyDz = destroyPos[2] - pos[2];
-            if ((destroyDx * destroyDx) + (destroyDz * destroyDz) > m_Config.m_BuildRadiusSq)
-                continue;
 
             // GardenPlot y derivados
             if (GardenPlot.Cast(obj))
@@ -4901,6 +5140,9 @@ class LFPG_GroupManager
                 LFPG_MemberData member = group.m_Members[j];
                 if (member && member.m_PlayerUID != "")
                 {
+                    // El lider nunca lleva rango admin.
+                    if (member.m_PlayerUID == group.m_LeaderUID)
+                        member.m_IsAdmin = false;
                     m_PlayerToGroup.Set(member.m_PlayerUID, group.m_GroupID);
                 }
             }

@@ -1,9 +1,8 @@
 // ============================================================================
 // LFPG_ModdedBaseBuildingBase.c - 4_World/modded
 // Intercepta construccion y destruccion de objetos basebuilding.
-// Constructions take no furniture slot: a group may build them anywhere in its
-// territory, out to m_TerritoryRadiusMeters from its own raised flag. Foreign
-// territory is still refused. EEDelete keeps the untrack for objects counted by
+// Constructions take no furniture slot. A group builds them within
+// m_BuildRadiusMeters of its own raised flag; foreign territory is refused. EEDelete keeps the untrack for objects counted by
 // an older build until the next recalibration drops them from the tracker.
 //
 // FIX D-5: CanBePlaced override como defensa en profundidad (admin tools, etc.)
@@ -63,7 +62,7 @@ modded class BaseBuildingBase
             if (groupID == "")
                 return false;
 
-            if (!mgr.IsInTerritoryZone(playerUID, position))
+            if (!mgr.IsInBuildZone(playerUID, position))
                 return false;
 
             // FIX G-2: Rechaza si la posicion esta dentro del territorio de otro grupo
@@ -87,7 +86,7 @@ modded class BaseBuildingBase
 
             if (!LFPG_ClientGroupCache.HasGroup())
                 return false;
-            if (!LFPG_ClientGroupCache.IsInTerritoryZone(position))
+            if (!LFPG_ClientGroupCache.IsInBuildZone(position))
                 return false;
             // FIX PLACEMENT: consistencia con Hologram (G-2 client-side)
             if (LFPG_ClientGroupCache.IsNearOtherTerritory(position))
@@ -144,7 +143,7 @@ modded class BaseBuildingBase
             return;
         }
 
-        if (!mgr.IsInTerritoryZone(playerUID, position))
+        if (!mgr.IsInBuildZone(playerUID, position))
         {
             LFPG_Log.Error("Build outside zone by " + playerUID + ". Deleting.");
             mgr.SendErrorToPlayer(identity, pb, LFPG_GetBlockReasonMsg(LFPG_BLOCK_OUTSIDE_ZONE));

@@ -134,7 +134,7 @@ class LFPG_ActionRegisterTerritory extends ActionContinuousBase
             return;
 
         string tempName = LFPG_GroupData.GenerateTempName(playerUID);
-        string groupID = mgr.CreateGroup(playerUID, playerName, tempName, flag);
+        string groupID = mgr.CreateGroup(playerUID, playerName, tempName, flag, false);
         if (groupID == "")
             return;
 
