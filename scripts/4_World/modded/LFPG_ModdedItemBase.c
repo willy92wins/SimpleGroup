@@ -23,6 +23,8 @@ modded class ItemBase
     int m_LFPG_UnprotectedDropMs;
     // True while the item is over the furniture limit. Clients hide the flag icon.
     protected bool m_LFPG_UnprotectedNet;
+    // Lifetime max the item had before LFPG_StartUnprotected lowered it; 0 when unknown.
+    protected float m_LFPG_LifeMaxBefore;
 
     void ItemBase()
     {
@@ -293,6 +295,7 @@ modded class ItemBase
                 m_LFPG_UnprotectedDropMs = 0;
                 LFPG_UnprotectedDrops.Remove(this);
                 LFPG_SetUnprotectedNet(false);
+                LFPG_RestoreLifetimeAfterUnprotected();
             }
 
             // BBB/Garden tienen sus propios handlers (y no se pueden "recoger")
@@ -588,6 +591,14 @@ modded class ItemBase
     protected void LFPG_StartUnprotected(int seconds)
     {
         float lifetime = seconds;
+        // Keep the max it had: while unprotected the max stays far below the
+        // refresh threshold, and a pick-up has to give the normal one back.
+        if (m_LFPG_UnprotectedDropMs == 0)
+        {
+            float maxBefore = GetLifetimeMax();
+            if (maxBefore > lifetime)
+                m_LFPG_LifeMaxBefore = maxBefore;
+        }
         SetLifetimeMax(lifetime);
         SetLifetime(lifetime);
 
@@ -597,6 +608,25 @@ modded class ItemBase
         m_LFPG_UnprotectedDropMs = stamp;
         LFPG_SetUnprotectedNet(true);
         GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).CallLater(LFPG_RemoveUnprotectedDrop, seconds * 1000, false, this, stamp);
+    }
+
+    // The item is not an over-limit drop any more: it gets back the lifetime max
+    // LFPG_StartUnprotected took away, so the flag refresh can keep it alive if it
+    // is counted inside the base again (RefreshBaseAroundFlag skips any item whose
+    // max is below m_MinRefreshLifetime).
+    protected void LFPG_RestoreLifetimeAfterUnprotected()
+    {
+        float maxBefore = m_LFPG_LifeMaxBefore;
+        m_LFPG_LifeMaxBefore = 0.0;
+        // After a restart the max on record may already be the lowered one, so the
+        // item type's own lifetime wins when it is longer.
+        CEItemProfile profile = GetEconomyProfile();
+        if (profile && profile.GetLifetime() > maxBefore)
+            maxBefore = profile.GetLifetime();
+        if (maxBefore <= 0.0)
+            return;
+        SetLifetimeMax(maxBefore);
+        SetLifetime(maxBefore);
     }
 
     protected void LFPG_SetUnprotectedNet(bool state)
