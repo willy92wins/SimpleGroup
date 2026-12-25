@@ -251,19 +251,47 @@ class LFPG_ClientGroupCache
     }
 
     // FIX D-15 + optimization: Cache throttled de posiciones de OTROS territorios.
-    // El hologram llama EvaluateCollision por frame — GetObjectsAtPosition(600m)
-    // cada frame seria catastrofico. Cacheamos el resultado por buildPos + 500ms.
-    // Si el player se mueve mucho entre frames, se invalida por buildPos y se
-    // recalcula; si esta quieto, solo 1 scan cada 500ms.
+    // El hologram llama EvaluateCollision por frame; el resultado se cachea por
+    // buildPos + 500ms. Si el player se mueve mucho entre frames, se invalida por
+    // buildPos y se recalcula; si esta quieto, solo 1 recorrido cada 500ms.
     static vector s_LastNearOtherPos;
     static int s_LastNearOtherMs;
     static bool s_LastNearOtherResult;
     static bool s_LastNearOtherValid;
 
-    // Reused across scans: IsNearOtherTerritory runs on the hologram path, up to twice
-    // per second, and allocated two arrays every time.
-    static ref array<Object> s_ScanObjects;
-    static ref array<CargoBase> s_ScanCargos;
+    // Flags streamed in on the client. EEInit adds them and the destructor removes
+    // them; Clear() must not empty the list because the flags stay in the world.
+    // Elements are weak handles, so the loops must skip null entries.
+    static ref array<LFPG_FlagBase> s_LoadedFlags;
+
+    static void RegisterLoadedFlag(LFPG_FlagBase flag)
+    {
+        if (!flag)
+            return;
+        if (!GetGame() || GetGame().IsDedicatedServer())
+            return;
+        if (!s_LoadedFlags)
+            s_LoadedFlags = new array<LFPG_FlagBase>;
+        // Drop entries whose flag is gone, so a long session cannot pile them up.
+        int li;
+        for (li = s_LoadedFlags.Count() - 1; li >= 0; li = li - 1)
+        {
+            if (!s_LoadedFlags[li])
+                s_LoadedFlags.Remove(li);
+        }
+        if (s_LoadedFlags.Find(flag) != -1)
+            return;
+        s_LoadedFlags.Insert(flag);
+    }
+
+    static void UnregisterLoadedFlag(LFPG_FlagBase flag)
+    {
+        if (!flag || !s_LoadedFlags)
+            return;
+        int idx = s_LoadedFlags.Find(flag);
+        if (idx != -1)
+            s_LoadedFlags.Remove(idx);
+    }
 
     static bool IsNearOtherTerritory(vector buildPos)
     {
@@ -284,24 +312,15 @@ class LFPG_ClientGroupCache
                 return s_LastNearOtherResult;
         }
 
-        // Scan fresco. The loop below only accepts flags inside s_BuildRadiusSq, so asking
-        // for 600 m walked 400x the needed area and every streamed object with it.
-        float searchR = Math.Sqrt(s_BuildRadiusSq) + 5.0;
-        if (!s_ScanObjects)
-            s_ScanObjects = new array<Object>;
-        if (!s_ScanCargos)
-            s_ScanCargos = new array<CargoBase>;
-        s_ScanObjects.Clear();
-        s_ScanCargos.Clear();
-        array<Object> objects = s_ScanObjects;
-        GetGame().GetObjectsAtPosition(buildPos, searchR, s_ScanObjects, s_ScanCargos);
-
+        // Fresh pass over the client flag list; the filters and distance stay the same.
         bool result = false;
-        int cnt = objects.Count();
+        int cnt = 0;
+        if (s_LoadedFlags)
+            cnt = s_LoadedFlags.Count();
         int i;
         for (i = 0; i < cnt; i = i + 1)
         {
-            LFPG_FlagBase flag = LFPG_FlagBase.Cast(objects[i]);
+            LFPG_FlagBase flag = s_LoadedFlags[i];
             if (!flag)
                 continue;
 
@@ -461,8 +480,7 @@ class LFPG_ClientGroupCache
 
     // C1 FIX: Helper centralizado para buscar la bandera del grupo local
     // Usa IsFlagAtPosition (posicion cacheada) en vez de GetGroupID (no sincronizado)
-    // Busca alrededor de s_FlagPosition, no del jugador: un radio fijo de 100 m
-    // pierde la bandera si el jugador reaparece mas lejos y el radio de obra es mayor.
+    // Recorre la lista de banderas cargadas en cliente, sin scan de mundo.
     // FIX M-24: Cache del handle; se invalida en Clear() y si la flag ya no matchea position.
     static LFPG_FlagBase FindLocalGroupFlag()
     {
@@ -476,19 +494,13 @@ class LFPG_ClientGroupCache
         }
         s_CachedLocalFlag = null;
 
-        if (!GetGame())
-            return null;
-
-        float searchRadius = Math.Sqrt(s_BuildRadiusSq) + 5.0;
-        array<Object> objects = new array<Object>;
-        array<CargoBase> proxyCargos = new array<CargoBase>;
-        GetGame().GetObjectsAtPosition(s_FlagPosition, searchRadius, objects, proxyCargos);
-
         int i;
-        int count = objects.Count();
+        int count = 0;
+        if (s_LoadedFlags)
+            count = s_LoadedFlags.Count();
         for (i = 0; i < count; i = i + 1)
         {
-            LFPG_FlagBase flag = LFPG_FlagBase.Cast(objects[i]);
+            LFPG_FlagBase flag = s_LoadedFlags[i];
             if (flag && IsFlagAtPosition(flag.GetPosition()))
             {
                 s_CachedLocalFlag = flag;

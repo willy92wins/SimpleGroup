@@ -77,6 +77,9 @@ modded class MissionServer
             mgr.FlushEventsOnShutdown();
         }
 
+        // Changes still inside the save window. Not tied to the manager.
+        LFPG_UnprotectedDrops.FlushIfDirty();
+
         LFPG_GroupManager.Destroy();
 
         super.OnMissionFinish();

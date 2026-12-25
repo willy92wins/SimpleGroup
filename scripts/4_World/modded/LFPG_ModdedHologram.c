@@ -29,7 +29,12 @@ modded class Hologram
     {
         int nowMs = GetGame().GetTime();
         int diff = nowMs - LFPG_ClientGroupCache.s_HologramResyncMs;
-        if (LFPG_ClientGroupCache.s_HologramResyncMs != 0 && diff < 5000)
+        // With rules already received a group-less player only refreshes every 60 s;
+        // until the first rules arrive the request keeps its 5 s throttle.
+        int intervalMs = 5000;
+        if (LFPG_ClientGroupCache.s_PlacementRulesReceived && !LFPG_ClientGroupCache.HasGroup())
+            intervalMs = 60000;
+        if (LFPG_ClientGroupCache.s_HologramResyncMs != 0 && diff < intervalMs)
             return; // throttle
 
         PlayerBase plr = PlayerBase.Cast(GetGame().GetPlayer());
