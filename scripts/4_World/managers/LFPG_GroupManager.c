@@ -3820,6 +3820,8 @@ class LFPG_GroupManager
         rules.Write(LFPG_PLACEMENT_RULES_END);
         // Optional suffix, including for players without a group.
         rules.Write(m_Config.EnabledNotifications);
+        // Build radius for players without a group.
+        rules.Write(m_Config.m_BuildRadiusSq);
         rules.Send(player, LFPG_RPC_S2C_PLACEMENT_RULES, true, player.GetIdentity());
     }
 
