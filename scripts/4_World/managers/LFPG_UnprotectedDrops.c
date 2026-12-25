@@ -30,6 +30,9 @@ class LFPG_UnprotectedDrops
     // Entries matched to a live item since this boot. The rest are pruned once.
     protected static ref array<ref LFPG_UnprotectedDropEntry> s_Seen;
     protected static bool s_Pruned;
+    // Changes not yet on disk; a failed save leaves it set.
+    protected static bool s_Dirty;
+    protected static bool s_SaveScheduled;
 
     static string GetPath()
     {
@@ -69,7 +72,7 @@ class LFPG_UnprotectedDrops
         LFPG_Log.Info("Unprotected drops loaded: " + s_Data.m_Entries.Count().ToString());
     }
 
-    protected static void Save()
+    protected static bool Save()
     {
         string dir = LFPG_TerritoryConfig.GetStorageDir();
         if (!FileExist(dir))
@@ -77,7 +80,33 @@ class LFPG_UnprotectedDrops
 
         string error;
         if (!JsonFileLoader<LFPG_UnprotectedDropsData>.SaveFile(GetPath(), s_Data, error))
+        {
             LFPG_Log.Error("Unprotected drops: cannot save: " + error);
+            s_Dirty = true;
+            return false;
+        }
+        s_Dirty = false;
+        return true;
+    }
+
+    // One full save for every change within a second.
+    protected static void RequestSave()
+    {
+        s_Dirty = true;
+        if (s_SaveScheduled)
+            return;
+        s_SaveScheduled = true;
+        GetGame().GetCallQueue(CALL_CATEGORY_GAMEPLAY).CallLater(LFPG_UnprotectedDrops.FlushIfDirty, 1000, false);
+    }
+
+    // Writes the list now when changes are pending. Called by the scheduled
+    // write and at shutdown.
+    static void FlushIfDirty()
+    {
+        s_SaveScheduled = false;
+        if (!s_Dirty)
+            return;
+        Save();
     }
 
     protected static int Find(int b1, int b2, int b3, int b4)
@@ -129,7 +158,7 @@ class LFPG_UnprotectedDrops
         entry.dueUtc = LFPG_EventLog.UnixNow() + seconds;
         if (s_Seen.Find(entry) < 0)
             s_Seen.Insert(entry);
-        Save();
+        RequestSave();
         return true;
     }
 
@@ -153,7 +182,7 @@ class LFPG_UnprotectedDrops
         if (seenIdx >= 0)
             s_Seen.Remove(seenIdx);
         s_Data.m_Entries.Remove(idx);
-        Save();
+        RequestSave();
     }
 
     // Seconds left for a loaded item, or -1 when it is not on the list.

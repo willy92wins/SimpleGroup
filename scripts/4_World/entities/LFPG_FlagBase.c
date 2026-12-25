@@ -122,10 +122,16 @@ class LFPG_FlagBase extends ItemBase
             }
         }
         #endif
+        if (GetGame() && !GetGame().IsDedicatedServer())
+        {
+            LFPG_ClientGroupCache.RegisterLoadedFlag(this);
+        }
     }
 
     void ~LFPG_FlagBase()
     {
+        // La lista puede no existir (servidor dedicado o apagado)
+        LFPG_ClientGroupCache.UnregisterLoadedFlag(this);
         // Cancelar CallLater pendiente de DeactivateInviteMode
         // Si no se cancela y la entidad se destruye con invite activo -> segfault
         if (GetGame())

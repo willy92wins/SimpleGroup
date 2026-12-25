@@ -16,6 +16,9 @@ class LFPG_DeployTracker
 {
     protected static ref map<string, string> s_Map;
     protected static ref map<string, string> s_GardenMap;
+    // groupID -> keys, so ClearByGroup only visits that group's keys
+    protected static ref map<string, ref array<string>> s_GroupIndex;
+    protected static ref map<string, ref array<string>> s_GardenGroupIndex;
 
     // Helper para construir la clave compuesta
     static string MakeKey(int low, int high)
@@ -50,7 +53,21 @@ class LFPG_DeployTracker
         string key = MakeKeyFromEntity(ent);
         if (key == "")
             return;
+        string current = "";
+        if (s_Map.Find(key, current) && current == groupID)
+            return;
         s_Map.Set(key, groupID);
+        if (!s_GroupIndex)
+        {
+            s_GroupIndex = new map<string, ref array<string>>;
+        }
+        array<string> keys = null;
+        if (!s_GroupIndex.Find(groupID, keys) || !keys)
+        {
+            keys = new array<string>;
+            s_GroupIndex.Set(groupID, keys);
+        }
+        keys.Insert(key);
     }
 
     // Desregistrar y retornar el groupID. Retorna "" si no estaba tracked.
@@ -92,7 +109,21 @@ class LFPG_DeployTracker
         string key = MakeKeyFromEntity(ent);
         if (key == "")
             return;
+        string currentG = "";
+        if (s_GardenMap.Find(key, currentG) && currentG == groupID)
+            return;
         s_GardenMap.Set(key, groupID);
+        if (!s_GardenGroupIndex)
+        {
+            s_GardenGroupIndex = new map<string, ref array<string>>;
+        }
+        array<string> keysG = null;
+        if (!s_GardenGroupIndex.Find(groupID, keysG) || !keysG)
+        {
+            keysG = new array<string>;
+            s_GardenGroupIndex.Set(groupID, keysG);
+        }
+        keysG.Insert(key);
     }
 
     static string UntrackGarden(EntityAI ent)
@@ -127,51 +158,49 @@ class LFPG_DeployTracker
             return;
 
         // Deploy map
-        if (s_Map)
+        if (s_Map && s_GroupIndex)
         {
-            array<string> toRemove = new array<string>;
-            int countD = s_Map.Count();
-            int i;
-            for (i = 0; i < countD; i = i + 1)
+            array<string> keys = null;
+            if (s_GroupIndex.Find(groupID, keys) && keys)
             {
-                string keyD = s_Map.GetKey(i);
-                string valD = s_Map.GetElement(i);
-                if (valD == groupID)
+                int countD = keys.Count();
+                int i;
+                for (i = 0; i < countD; i = i + 1)
                 {
-                    toRemove.Insert(keyD);
+                    string keyD = keys[i];
+                    string valD = "";
+                    if (s_Map.Find(keyD, valD) && valD == groupID)
+                    {
+                        s_Map.Remove(keyD);
+                    }
                 }
-            }
-            int rmC = toRemove.Count();
-            for (i = 0; i < rmC; i = i + 1)
-            {
-                s_Map.Remove(toRemove[i]);
+                s_GroupIndex.Remove(groupID);
             }
         }
 
         // Garden map
-        if (s_GardenMap)
+        if (s_GardenMap && s_GardenGroupIndex)
         {
-            array<string> toRemoveG = new array<string>;
-            int countG = s_GardenMap.Count();
-            int j;
-            for (j = 0; j < countG; j = j + 1)
+            array<string> keysG = null;
+            if (s_GardenGroupIndex.Find(groupID, keysG) && keysG)
             {
-                string keyG = s_GardenMap.GetKey(j);
-                string valG = s_GardenMap.GetElement(j);
-                if (valG == groupID)
+                int countG = keysG.Count();
+                int j;
+                for (j = 0; j < countG; j = j + 1)
                 {
-                    toRemoveG.Insert(keyG);
+                    string keyG = keysG[j];
+                    string valG = "";
+                    if (s_GardenMap.Find(keyG, valG) && valG == groupID)
+                    {
+                        s_GardenMap.Remove(keyG);
+                    }
                 }
-            }
-            int rmGC = toRemoveG.Count();
-            for (j = 0; j < rmGC; j = j + 1)
-            {
-                s_GardenMap.Remove(toRemoveG[j]);
+                s_GardenGroupIndex.Remove(groupID);
             }
         }
     }
 
-    // Limpiar ambos mapas (llamado antes de recalibracion para repoblar)
+    // Limpiar mapas e indices (llamado antes de recalibracion para repoblar)
     static void Clear()
     {
         if (s_Map)
@@ -181,6 +210,14 @@ class LFPG_DeployTracker
         if (s_GardenMap)
         {
             s_GardenMap.Clear();
+        }
+        if (s_GroupIndex)
+        {
+            s_GroupIndex.Clear();
+        }
+        if (s_GardenGroupIndex)
+        {
+            s_GardenGroupIndex.Clear();
         }
     }
 

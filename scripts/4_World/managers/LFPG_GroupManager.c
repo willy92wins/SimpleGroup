@@ -339,7 +339,7 @@ class LFPG_GroupManager
         m_PerfTicksPerMs = 0;
         if (m_PerfLog)
         {
-            LFPG_Log.Info("Perf log: enabled (save and recalibration timings)");
+            LFPG_Log.Info("Perf log: enabled (save, recalibration, vehicles, bases and tick timings)");
             m_PerfCalTick = TickCount(0);
             m_PerfCalTime = GetGame().GetTime();
             GetGame().GetCallQueue(CALL_CATEGORY_SYSTEM).CallLater(PerfCalibrate, 250, false);
@@ -875,6 +875,12 @@ class LFPG_GroupManager
         if (m_IsShuttingDown)
             return;
 
+        int perfTickStart = 0;
+        int perfBasesStart = 0;
+        int perfVehStart = 0;
+        if (m_PerfLog)
+            perfTickStart = TickCount(0);
+
         // The queued audit normally runs first. This covers a tick that arrives sooner.
         RunBootAudit();
 
@@ -1051,8 +1057,22 @@ class LFPG_GroupManager
         }
 
         MaintainRegisteredFlagLifetimes();
+        if (m_PerfLog)
+            perfBasesStart = TickCount(0);
         RefreshRaisedBases();
+        if (m_PerfLog)
+            PerfLine("bases", TickCount(perfBasesStart), "flags=" + m_GroupFlags.Count().ToString());
+        if (m_PerfLog)
+            perfVehStart = TickCount(0);
         UpdateVehicleProtection();
+        if (m_PerfLog)
+            PerfLine("vehicles", TickCount(perfVehStart), "flags=" + m_GroupFlags.Count().ToString());
+        if (m_PerfLog)
+        {
+            string perfTickExtra = "groups=" + m_Groups.Count().ToString();
+            perfTickExtra = perfTickExtra + " flags=" + m_GroupFlags.Count().ToString();
+            PerfLine("tick", TickCount(perfTickStart), perfTickExtra);
+        }
     }
 
     // Vehicle protection (config v7). Each registered flag gets its first scan of

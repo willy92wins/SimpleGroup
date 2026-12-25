@@ -29,10 +29,13 @@ Config v12, `m_PerfLogEnabled: true` en `$profile:SimpleGroup/config.json`. Con 
 servidor lleva:
 
 ```
-[SimpleGroup] Perf log: enabled (save and recalibration timings)
+[SimpleGroup] Perf log: enabled (save, recalibration, vehicles, bases and tick timings)
 [SimpleGroup] perf calibration ticks=<n> over_ms=<ms> ticks_per_ms=<r>
 [SimpleGroup] perf save ms=<ms> ticks=<n> groups=<g> ok=<0|1>
 [SimpleGroup] perf recalibrate ms=<ms> ticks=<n> groups=<g>
+[SimpleGroup] perf vehicles ms=<ms> ticks=<n> flags=<f>
+[SimpleGroup] perf bases ms=<ms> ticks=<n> flags=<f>
+[SimpleGroup] perf tick ms=<ms> ticks=<n> groups=<g> flags=<f>
 ```
 
 - `perf save`: cada guardado completo (alta, baja, expulsión, cambio de líder, renombrado, upgrade, huérfanos).
