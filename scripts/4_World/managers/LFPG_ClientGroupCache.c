@@ -970,6 +970,9 @@ class LFPG_ClientGroupCache
             Clear();
             // Cerrar panel si estaba abierto (evita mostrar datos stale)
             LFPG_GroupPanel.DestroyInstance();
+            // The name dialog belongs to the group too: left open, Confirm has no
+            // group to rename and the next group's dialog cannot open.
+            LFPG_GroupNameDialog.DestroyInstance();
         }
     }
 
