@@ -31,7 +31,7 @@ servidor lleva:
 ```
 [SimpleGroup] Perf log: enabled (save, recalibration, vehicles, bases and tick timings)
 [SimpleGroup] perf calibration ticks=<n> over_ms=<ms> ticks_per_ms=<r>
-[SimpleGroup] perf save ms=<ms> ticks=<n> groups=<g> ok=<0|1>
+[SimpleGroup] perf save ms=<ms> ticks=<n> groups=<g> ok=<0|1> bytes=<b> check_ticks=<n> write_ticks=<n> verify_ticks=<n> copy_ticks=<n>
 [SimpleGroup] perf recalibrate ms=<ms> ticks=<n> groups=<g> steps=<s> max_ticks=<t>
 [SimpleGroup] perf vehicles ms=<ms> ticks=<n> flags=<f> steps=<s> max_ticks=<t>
 [SimpleGroup] perf bases ms=<ms> ticks=<n> flags=<f>
