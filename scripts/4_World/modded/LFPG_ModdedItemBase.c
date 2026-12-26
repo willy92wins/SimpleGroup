@@ -17,6 +17,22 @@
 
 modded class ItemBase
 {
+    #ifdef SERVER
+    // An item that changes owner, once per move whatever it carries inside.
+    override void OnItemLocationChanged(EntityAI old_owner, EntityAI new_owner)
+    {
+        super.OnItemLocationChanged(old_owner, new_owner);
+        PlayerBase before = LFPG_AfkGuard.OwnerOf(old_owner);
+        PlayerBase after = LFPG_AfkGuard.OwnerOf(new_owner);
+        if (before == after)
+            return;
+        if (before && before.m_LFPG_Afk)
+            before.m_LFPG_Afk.OnDeed("item|" + ToString());
+        if (after && after.m_LFPG_Afk)
+            after.m_LFPG_Afk.OnDeed("item|" + ToString());
+    }
+    #endif
+
     // Set by OnPlacementComplete. The next hands-to-ground move is ignored once.
     protected bool m_LFPG_JustPlaced;
     // Server time of the last over-limit drop; the removal timer checks it is still this drop.
