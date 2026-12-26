@@ -32,12 +32,14 @@ servidor lleva:
 [SimpleGroup] Perf log: enabled (save, recalibration, vehicles, bases and tick timings)
 [SimpleGroup] perf calibration ticks=<n> over_ms=<ms> ticks_per_ms=<r>
 [SimpleGroup] perf save ms=<ms> ticks=<n> groups=<g> ok=<0|1>
-[SimpleGroup] perf recalibrate ms=<ms> ticks=<n> groups=<g>
-[SimpleGroup] perf vehicles ms=<ms> ticks=<n> flags=<f>
+[SimpleGroup] perf recalibrate ms=<ms> ticks=<n> groups=<g> steps=<s> max_ticks=<t>
+[SimpleGroup] perf vehicles ms=<ms> ticks=<n> flags=<f> steps=<s> max_ticks=<t>
 [SimpleGroup] perf bases ms=<ms> ticks=<n> flags=<f>
 [SimpleGroup] perf tick ms=<ms> ticks=<n> groups=<g> flags=<f>
 ```
 
+- `perf vehicles` y `perf recalibrate` son la suma del trabajo de una pasada repartida: `steps` es el numero
+  de pasos (uno cada 0,1 s) y `max_ticks` el del paso mas largo.
 - `perf save`: cada guardado completo (alta, baja, expulsión, cambio de líder, renombrado, upgrade, huérfanos).
 - `perf recalibrate`: el recuento de todos los grupos (≈60 s tras el arranque y luego cada
   `m_RecalibrationIntervalSeconds`).

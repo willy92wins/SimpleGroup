@@ -75,6 +75,9 @@ class LFPG_GroupManager
     // Periodic validation timer (Timer class, NOT CallLater)
     protected ref Timer m_ValidationTimer;
 
+    // Spread timer (0.1 s): one vehicle flag or one recount group per step.
+    protected ref Timer m_SpreadTimer;
+
     // Lifetime upkeep of protected vehicles between validation ticks (1 s).
     // Created only with the vehicle option on.
     protected ref Timer m_VehicleLifetimeTimer;
@@ -179,6 +182,13 @@ class LFPG_GroupManager
     // Ticks siguientes: cada m_RecalibrationIntervalSeconds (configurable, default 30s)
     protected bool m_NeedsCounterRecalibration;
     protected int m_RecalibrationTickCounter;
+    // Spread full recount: group ids of the pass and the next one to process.
+    protected ref array<string> m_RecountPendingIDs;
+    protected int m_RecountPendingCursor;
+    // Perf of the current recount pass (sum of its steps).
+    protected int m_RecalPerfTicks;
+    protected int m_RecalPerfSteps;
+    protected int m_RecalPerfMaxTicks;
 
     // Last base-lifetime refresh time (ms) per group. Allocated once, not per tick.
     protected ref map<string, int> m_BaseRefreshAt;
@@ -189,6 +199,13 @@ class LFPG_GroupManager
     protected ref LFPG_VehicleProtection m_VehicleProtection;
     protected int m_VehicleScanCursor;
     protected ref array<string> m_VehicleScanIDs;
+    // Spread vehicle pass: flag group ids picked by the last tick, one per step.
+    protected ref array<string> m_VehiclePendingIDs;
+    protected int m_VehiclePendingCursor;
+    // Perf of the current vehicle pass (sum of its steps).
+    protected int m_VehPerfTicks;
+    protected int m_VehPerfSteps;
+    protected int m_VehPerfMaxTicks;
     // groupID -> the flag had its first vehicle scan this session. A flag gets it on
     // the first update after it registers, outside the batch (after boot: all).
     protected ref map<string, bool> m_VehicleFirstScanDone;
@@ -232,6 +249,16 @@ class LFPG_GroupManager
         m_VehicleProtection = new LFPG_VehicleProtection();
         m_VehicleScanCursor = 0;
         m_VehicleScanIDs = new array<string>;
+        m_VehiclePendingIDs = new array<string>;
+        m_VehiclePendingCursor = 0;
+        m_VehPerfTicks = 0;
+        m_VehPerfSteps = 0;
+        m_VehPerfMaxTicks = 0;
+        m_RecountPendingIDs = new array<string>;
+        m_RecountPendingCursor = 0;
+        m_RecalPerfTicks = 0;
+        m_RecalPerfSteps = 0;
+        m_RecalPerfMaxTicks = 0;
         m_VehicleFirstScanDone = new map<string, bool>;
         m_VehicleFirstScanned = new array<string>;
     }
@@ -242,6 +269,11 @@ class LFPG_GroupManager
         {
             m_ValidationTimer.Stop();
             m_ValidationTimer = null;
+        }
+        if (m_SpreadTimer)
+        {
+            m_SpreadTimer.Stop();
+            m_SpreadTimer = null;
         }
         if (m_VehicleLifetimeTimer)
         {
@@ -318,6 +350,10 @@ class LFPG_GroupManager
             tickSec = m_Config.m_ValidationTickSeconds;
         m_ValidationTimer = new Timer(CALL_CATEGORY_GAMEPLAY);
         m_ValidationTimer.Run(tickSec, this, "OnValidationTick", null, true);
+
+        // Spread steps: one vehicle flag or one recount group every 0.1 s.
+        m_SpreadTimer = new Timer(CALL_CATEGORY_GAMEPLAY);
+        m_SpreadTimer.Run(0.1, this, "OnSpreadStep", null, true);
 
         // PERF (issue #24, PR2): drenaje de baterias T3, 1 timer global en vez
         // de 1 por bandera. Usa Timer class, igual que validacion.
@@ -686,7 +722,7 @@ class LFPG_GroupManager
             m_AdminQueue.Poll();
         if (m_EventLog)
             m_EventLog.Flush();
-        if (m_StorageCountsDirty && m_Config && m_Config.m_StorageCountsEnabled)
+        if (m_StorageCountsDirty && !IsRecountInProgress() && m_Config && m_Config.m_StorageCountsEnabled)
         {
             int sinceWrite = GetGame().GetTime() - m_StorageCountsWrittenAt;
             if (m_StorageCountsWrittenAt == 0 || sinceWrite >= LFPG_STORAGE_COUNTS_MIN_GAP_MS)
@@ -877,7 +913,6 @@ class LFPG_GroupManager
 
         int perfTickStart = 0;
         int perfBasesStart = 0;
-        int perfVehStart = 0;
         if (m_PerfLog)
             perfTickStart = TickCount(0);
 
@@ -895,7 +930,8 @@ class LFPG_GroupManager
         {
             // Every stored item has loaded by now; unclaimed entries are gone.
             LFPG_UnprotectedDrops.PruneUnclaimed();
-            RecalibrateCounters();
+            if (!IsRecountInProgress())
+                BeginRecount();
             m_NeedsCounterRecalibration = false;
             m_RecalibrationTickCounter = GetGame().GetTime();
         }
@@ -906,7 +942,8 @@ class LFPG_GroupManager
             int intervalMs = m_Config.m_RecalibrationIntervalSeconds * 1000;
             if (elapsed >= intervalMs)
             {
-                RecalibrateCounters();
+                if (!IsRecountInProgress())
+                    BeginRecount();
                 m_RecalibrationTickCounter = now;
             }
         }
@@ -1062,11 +1099,7 @@ class LFPG_GroupManager
         RefreshRaisedBases();
         if (m_PerfLog)
             PerfLine("bases", TickCount(perfBasesStart), "flags=" + m_GroupFlags.Count().ToString());
-        if (m_PerfLog)
-            perfVehStart = TickCount(0);
         UpdateVehicleProtection();
-        if (m_PerfLog)
-            PerfLine("vehicles", TickCount(perfVehStart), "flags=" + m_GroupFlags.Count().ToString());
         if (m_PerfLog)
         {
             string perfTickExtra = "groups=" + m_Groups.Count().ToString();
@@ -1079,8 +1112,9 @@ class LFPG_GroupManager
     // the session on the first update after it registers, outside the batch, so
     // its queued vehicles are bound and topped up at once (after boot: every flag),
     // and that first scan runs the group's single boot cleanup. Then up to
-    // LFPG_VehicleProtection.SCAN_BATCH flags are scanned, raised or not, and the
-    // vehicles that fit in the slot budget of every raised flag are protected.
+    // LFPG_VehicleProtection.SCAN_BATCH flags are picked into a pending list and
+    // scanned one per spread step (0.1 s), raised or not; FinishVehiclePass then
+    // protects the vehicles that fit in the slot budget of every raised flag.
     // Off when the groups could not be loaded (R12). While the boot safety net is
     // armed the world may be the wrong one: protection, icons and real exits go on,
     // but missing vehicles are not counted, queues of missing groups are kept and
@@ -1098,6 +1132,18 @@ class LFPG_GroupManager
         }
         if (!m_BootAuditDone)
             return;
+
+        int perfStart = 0;
+        if (m_PerfLog)
+            perfStart = TickCount(0);
+
+        bool passInProgress = (m_VehiclePendingCursor < m_VehiclePendingIDs.Count());
+        if (!passInProgress)
+        {
+            m_VehPerfTicks = 0;
+            m_VehPerfSteps = 0;
+            m_VehPerfMaxTicks = 0;
+        }
 
         // Misses need a world that can be trusted, and are never counted in a
         // flag's first scan (its vehicles may not be bound yet).
@@ -1138,13 +1184,22 @@ class LFPG_GroupManager
             LFPG_Log.Info(firstMsg);
         }
 
+        // A pass already under way is never restarted: new flags got their first
+        // scan above, the spread steps finish the pending list.
+        if (passInProgress)
+        {
+            AccountVehiclePerf(perfStart);
+            return;
+        }
+
+        m_VehiclePendingIDs.Clear();
+        m_VehiclePendingCursor = 0;
         if (scanFlagCount > 0)
         {
             if (m_VehicleScanCursor >= scanFlagCount)
                 m_VehicleScanCursor = 0;
-            int flagsScanned = 0;
             int flagsSeen = 0;
-            while (flagsSeen < scanFlagCount && flagsScanned < LFPG_VehicleProtection.SCAN_BATCH)
+            while (flagsSeen < scanFlagCount && m_VehiclePendingIDs.Count() < LFPG_VehicleProtection.SCAN_BATCH)
             {
                 string scanID = m_VehicleScanIDs[m_VehicleScanCursor];
                 m_VehicleScanCursor = m_VehicleScanCursor + 1;
@@ -1159,16 +1214,130 @@ class LFPG_GroupManager
                     continue;
                 if (!IsOwnedRegisteredFlag(scanFlag))
                     continue;
-                m_VehicleProtection.ScanFlag(scanFlag, scanID, this, m_Config, worldTrusted);
-                flagsScanned = flagsScanned + 1;
+                m_VehiclePendingIDs.Insert(scanID);
             }
         }
 
+        if (m_VehiclePendingIDs.Count() == 0)
+        {
+            FinishVehiclePass();
+            EndVehiclePerf(perfStart);
+            return;
+        }
+        AccountVehiclePerf(perfStart);
+    }
+
+    // One spread step of the vehicle pass: scan one pending flag. Flags that no
+    // longer exist or are not owned are skipped without using the step. The gates
+    // are repeated here; if one stops holding, the pass is dropped and the next
+    // validation tick decides.
+    protected void StepVehicleScan()
+    {
+        if (!m_Config || !m_Config.m_OverrideVehicleLifetime)
+        {
+            ClearVehiclePass();
+            return;
+        }
+        if (!m_VehicleProtection || !m_VehicleProtection.IsLoaded())
+        {
+            ClearVehiclePass();
+            return;
+        }
+        if (m_GroupsLoadFailed)
+        {
+            ClearVehiclePass();
+            return;
+        }
+        if (!m_BootAuditDone)
+        {
+            ClearVehiclePass();
+            return;
+        }
+
+        int perfStart = 0;
+        if (m_PerfLog)
+            perfStart = TickCount(0);
+
+        while (m_VehiclePendingCursor < m_VehiclePendingIDs.Count())
+        {
+            string scanID = m_VehiclePendingIDs[m_VehiclePendingCursor];
+            m_VehiclePendingCursor = m_VehiclePendingCursor + 1;
+            LFPG_FlagBase scanFlag = m_GroupFlags.Get(scanID);
+            if (!scanFlag)
+                continue;
+            if (!IsOwnedRegisteredFlag(scanFlag))
+                continue;
+            bool worldTrusted = !m_DissolveDisabled;
+            m_VehicleProtection.ScanFlag(scanFlag, scanID, this, m_Config, worldTrusted);
+            break;
+        }
+
+        if (m_VehiclePendingCursor >= m_VehiclePendingIDs.Count())
+        {
+            m_VehiclePendingIDs.Clear();
+            m_VehiclePendingCursor = 0;
+            FinishVehiclePass();
+            EndVehiclePerf(perfStart);
+            return;
+        }
+        AccountVehiclePerf(perfStart);
+    }
+
+    // Tail of a vehicle pass: prune and protect with the current world trust.
+    protected void FinishVehiclePass()
+    {
+        bool worldTrusted = !m_DissolveDisabled;
         if (worldTrusted)
             m_VehicleProtection.PruneMissingGroups(this);
         m_VehicleProtection.ApplyProtection(this, m_Config);
         if (worldTrusted)
             m_VehicleProtection.SaveIfDirty();
+    }
+
+    protected void ClearVehiclePass()
+    {
+        m_VehiclePendingIDs.Clear();
+        m_VehiclePendingCursor = 0;
+    }
+
+    protected void AccountVehiclePerf(int perfStart)
+    {
+        if (!m_PerfLog)
+            return;
+        int ticks = TickCount(perfStart);
+        m_VehPerfTicks = m_VehPerfTicks + ticks;
+        m_VehPerfSteps = m_VehPerfSteps + 1;
+        if (ticks > m_VehPerfMaxTicks)
+            m_VehPerfMaxTicks = ticks;
+    }
+
+    protected void EndVehiclePerf(int perfStart)
+    {
+        if (!m_PerfLog)
+            return;
+        AccountVehiclePerf(perfStart);
+        string perfVeh = "flags=" + m_GroupFlags.Count().ToString();
+        perfVeh = perfVeh + " steps=" + m_VehPerfSteps.ToString();
+        perfVeh = perfVeh + " max_ticks=" + m_VehPerfMaxTicks.ToString();
+        PerfLine("vehicles", m_VehPerfTicks, perfVeh);
+        m_VehPerfTicks = 0;
+        m_VehPerfSteps = 0;
+        m_VehPerfMaxTicks = 0;
+    }
+
+    // 0.1 s spread timer: one vehicle flag or one recount group per step,
+    // vehicles first.
+    void OnSpreadStep()
+    {
+        if (m_IsShuttingDown)
+            return;
+        if (m_VehiclePendingCursor < m_VehiclePendingIDs.Count())
+        {
+            StepVehicleScan();
+            return;
+        }
+        if (m_RecountPendingCursor < m_RecountPendingIDs.Count())
+            StepRecount();
     }
 
     // Every second: gives protected vehicles back the lifetime that the engine
@@ -2370,24 +2539,87 @@ class LFPG_GroupManager
     }
 
     // Recalibrate global de fallback (integrity check lento - cada 30min por defecto)
-    // y post-startup (1er tick).
-    protected void RecalibrateCounters()
+    // y post-startup (1er tick). BeginRecount lists the groups and the spread timer
+    // recounts one per step; with no groups it finishes in this call.
+    protected void BeginRecount()
     {
-        int perfStart = 0;
-        if (m_PerfLog)
-            perfStart = TickCount(0);
+        m_RecountPendingIDs.Clear();
         int groupCount = m_Groups.Count();
         int i;
         for (i = 0; i < groupCount; i = i + 1)
         {
-            string groupID = m_Groups.GetKey(i);
-            RecalibrateGroup(groupID);
+            m_RecountPendingIDs.Insert(m_Groups.GetKey(i));
         }
+        m_RecountPendingCursor = 0;
+        m_RecalPerfTicks = 0;
+        m_RecalPerfSteps = 0;
+        m_RecalPerfMaxTicks = 0;
+        int perfStart = 0;
+        if (m_PerfLog)
+            perfStart = TickCount(0);
+        if (m_RecountPendingIDs.Count() == 0)
+        {
+            FinishRecount();
+            EndRecalPerf(perfStart);
+            return;
+        }
+        AccountRecalPerf(perfStart);
+    }
+
+    // One spread step of the full recount: one group. RecalibrateGroup skips a
+    // group that dissolved in the meantime.
+    protected void StepRecount()
+    {
+        int perfStart = 0;
+        if (m_PerfLog)
+            perfStart = TickCount(0);
+        string groupID = m_RecountPendingIDs[m_RecountPendingCursor];
+        m_RecountPendingCursor = m_RecountPendingCursor + 1;
+        RecalibrateGroup(groupID);
+        if (m_RecountPendingCursor >= m_RecountPendingIDs.Count())
+        {
+            FinishRecount();
+            EndRecalPerf(perfStart);
+            return;
+        }
+        AccountRecalPerf(perfStart);
+    }
+
+    protected void FinishRecount()
+    {
         LFPG_Log.Info("Counter recalibration (all groups) complete.");
         if (m_Config && m_Config.m_StorageCountsEnabled)
             WriteStorageCounts();
-        if (m_PerfLog)
-            PerfLine("recalibrate", TickCount(perfStart), "groups=" + groupCount.ToString());
+    }
+
+    protected bool IsRecountInProgress()
+    {
+        return m_RecountPendingCursor < m_RecountPendingIDs.Count();
+    }
+
+    protected void AccountRecalPerf(int perfStart)
+    {
+        if (!m_PerfLog)
+            return;
+        int ticks = TickCount(perfStart);
+        m_RecalPerfTicks = m_RecalPerfTicks + ticks;
+        m_RecalPerfSteps = m_RecalPerfSteps + 1;
+        if (ticks > m_RecalPerfMaxTicks)
+            m_RecalPerfMaxTicks = ticks;
+    }
+
+    protected void EndRecalPerf(int perfStart)
+    {
+        if (!m_PerfLog)
+            return;
+        AccountRecalPerf(perfStart);
+        string perfRecal = "groups=" + m_RecountPendingIDs.Count().ToString();
+        perfRecal = perfRecal + " steps=" + m_RecalPerfSteps.ToString();
+        perfRecal = perfRecal + " max_ticks=" + m_RecalPerfMaxTicks.ToString();
+        PerfLine("recalibrate", m_RecalPerfTicks, perfRecal);
+        m_RecalPerfTicks = 0;
+        m_RecalPerfSteps = 0;
+        m_RecalPerfMaxTicks = 0;
     }
 
     // TickCount counts CPU ticks of an unstated unit; measure it once against
