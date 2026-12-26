@@ -4620,6 +4620,8 @@ class LFPG_GroupManager
             LFPG_Log.Error("Storage unavailable or migration incomplete in " + dir + ". READ ONLY. Check this save before restarting.");
             return;
         }
+        // Before anything reads, moves or writes the files of this save.
+        LFPG_UpdateBackup.BackupWorld();
         if (!HasStoredGroups() && !ImportMatchingProfile(dir))
         {
             m_GroupsLoadFailed = true;
