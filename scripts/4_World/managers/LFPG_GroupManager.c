@@ -165,6 +165,13 @@ class LFPG_GroupManager
     protected bool m_HasVerifiedGroupsTmp;
     // F1 (#20): last written or recovered slot (1 = .bak, 2 = .bak2, 0 = unknown).
     protected int m_LastBackupSlot;
+    // Exact text of the files this session has already verified in full. A file
+    // that still holds the same text needs no new parse or checksum.
+    protected string m_VerifiedFinalText;
+    protected string m_VerifiedBak1Text;
+    protected string m_VerifiedBak2Text;
+    // Where the last save spent its time, for the perf line.
+    protected string m_SavePerfParts;
 
     // One-shot boot audit after initial restoration. Pending registration also
     // handles entities restored before Init; do not assume one engine order.
@@ -4577,6 +4584,17 @@ class LFPG_GroupManager
         return true;
     }
 
+    // True when the file holds exactly this text. An empty text never matches.
+    protected bool FileHasText(string path, string expected)
+    {
+        if (expected == "")
+            return false;
+        string text;
+        if (!LFPG_GroupsStorage.ReadText(path, text))
+            return false;
+        return text == expected;
+    }
+
     protected bool IsFutureGroupsFile(string path)
     {
         return LFPG_GroupsStorage.ReadVersion(path) > LFPG_GroupsStorage.FILE_VERSION;
@@ -5057,6 +5075,7 @@ class LFPG_GroupManager
                 perfSave = perfSave + " ok=1";
             else
                 perfSave = perfSave + " ok=0";
+            perfSave = perfSave + m_SavePerfParts;
             PerfLine("save", TickCount(perfStart), perfSave);
         }
         if (m_EventLog)
@@ -5082,8 +5101,12 @@ class LFPG_GroupManager
         if (m_GroupsLoadFailed)
             return false;
         m_IsDirty = true;
+        m_SavePerfParts = "";
         if (!m_BootAuditDone)
             return false;
+        int partStart = 0;
+        if (m_PerfLog)
+            partStart = TickCount(0);
         LFPG_GroupsFileData fileData = new LFPG_GroupsFileData();
         fileData.m_Version = LFPG_GROUPS_FILE_VERSION;
         fileData.m_Groups = new array<ref LFPG_GroupData>;
@@ -5116,13 +5139,28 @@ class LFPG_GroupManager
         string bakPath = BackupPathForSlot(backupSlot);
         string finalPath = LFPG_TerritoryConfig.GetGroupsPath();
 
-        if (IsFutureGroupsFile(finalPath) || IsFutureGroupsFile(tmpPath) || IsFutureGroupsFile(LFPG_TerritoryConfig.GetGroupsBackupPath()) || IsFutureGroupsFile(LFPG_TerritoryConfig.GetGroupsBackup2Path()))
+        // The checks below only parse a file whose text changed since this
+        // session verified it. Parsing every file on every save, checksum
+        // included, was most of the cost of saving.
+        string bak1Path = LFPG_TerritoryConfig.GetGroupsBackupPath();
+        string bak2Path = LFPG_TerritoryConfig.GetGroupsBackup2Path();
+        bool finalKnown = FileHasText(finalPath, m_VerifiedFinalText);
+        bool bak1Known = FileHasText(bak1Path, m_VerifiedBak1Text);
+        bool bak2Known = FileHasText(bak2Path, m_VerifiedBak2Text);
+        bool futureFile = IsFutureGroupsFile(tmpPath);
+        if (!finalKnown && IsFutureGroupsFile(finalPath))
+            futureFile = true;
+        if (!bak1Known && IsFutureGroupsFile(bak1Path))
+            futureFile = true;
+        if (!bak2Known && IsFutureGroupsFile(bak2Path))
+            futureFile = true;
+        if (futureFile)
         {
             return SaveFailed("SaveGroups: newer groups format found. Save paused; dirty state retained.");
         }
 
         int diskCount;
-        bool finalInvalid = FileExist(finalPath) && !ReadGroupsFile(finalPath, diskCount);
+        bool finalInvalid = !finalKnown && FileExist(finalPath) && !ReadGroupsFile(finalPath, diskCount);
         if (finalInvalid && !m_HasVerifiedGroupsTmp)
         {
             return SaveFailed("SaveGroups: final unreadable/invalid. Save paused; dirty state retained.");
@@ -5139,7 +5177,8 @@ class LFPG_GroupManager
         // A verified pending write already preserved its legacy source before
         // creating tmp. Neither its own partial final nor a backup it failed
         // to rotate may prevent completing it.
-        if (!finalInvalid && !m_HasVerifiedGroupsTmp && !LFPG_GroupsStorage.PreserveLegacy(legacySource, finalPath + ".pre-v2"))
+        // A known final was written by this session, so it is already v2.
+        if (!finalKnown && !finalInvalid && !m_HasVerifiedGroupsTmp && !LFPG_GroupsStorage.PreserveLegacy(legacySource, finalPath + ".pre-v2"))
         {
             return SaveFailed("SaveGroups: cannot preserve v1 migration backup. Save refused.");
         }
@@ -5161,6 +5200,13 @@ class LFPG_GroupManager
             }
         }
 
+        int checkTicks = 0;
+        if (m_PerfLog)
+        {
+            checkTicks = TickCount(partStart);
+            partStart = TickCount(0);
+        }
+
         // 1. Serializar a tmp. Si falla, no se toca ni el final ni el bak.
         string saveError = "";
         if (!retryPending && !LFPG_GroupsStorage.SaveFile(tmpPath, fileData, saveError))
@@ -5170,24 +5216,49 @@ class LFPG_GroupManager
             return SaveFailed(err1);
         }
 
-        // 2. Re-read the complete payload before touching final/backup.
+        int writeTicks = 0;
+        if (m_PerfLog)
+        {
+            writeTicks = TickCount(partStart);
+            partStart = TickCount(0);
+        }
+
+        // 2. Re-read the complete payload before touching final/backup. This is
+        // the one full check of a normal save; the copies made from this file
+        // are then compared with its exact text.
         if (!GroupsFileMatches(tmpPath, fileData))
         {
             return SaveFailed("SaveGroups: tmp payload mismatch. Rotation aborted.");
         }
+        string tmpText;
+        if (!LFPG_GroupsStorage.ReadText(tmpPath, tmpText))
+        {
+            return SaveFailed("SaveGroups: tmp unreadable after verification. Rotation aborted.");
+        }
         m_HasVerifiedGroupsTmp = true;
+
+        int verifyTicks = 0;
+        if (m_PerfLog)
+        {
+            verifyTicks = TickCount(partStart);
+            partStart = TickCount(0);
+        }
 
         // 3. Rotate only a verified final. Backup failure must not freeze saves.
         // An invalid final is moved aside without rotating the backup.
         if (FileExist(finalPath))
         {
-            LFPG_GroupsFileData previousData = new LFPG_GroupsFileData();
-            string previousError = "";
-            bool previousLoaded = LFPG_GroupsStorage.LoadFile(finalPath, previousData, previousError);
-            if (previousLoaded && ValidateGroupsData(previousData))
+            string previousText = m_VerifiedFinalText;
+            bool previousGood = finalKnown;
+            if (!previousGood)
+                previousGood = ReadGroupsFile(finalPath, diskCount) && LFPG_GroupsStorage.ReadText(finalPath, previousText);
+            if (previousGood)
             {
                 string backupError = "";
-                if (FileExist(bakPath) && !ReadGroupsFile(bakPath, diskCount))
+                bool bakKnown = bak1Known;
+                if (backupSlot == 2)
+                    bakKnown = bak2Known;
+                if (!bakKnown && FileExist(bakPath) && !ReadGroupsFile(bakPath, diskCount))
                 {
                     if (!MoveAside(bakPath, ".corrupt", false))
                         backupError = "SaveGroups: cannot move invalid backup aside; continuing promotion.";
@@ -5201,7 +5272,7 @@ class LFPG_GroupManager
                 {
                     backupError = "SaveGroups: cannot copy final to backup; continuing promotion.";
                 }
-                if (backupError == "" && !GroupsFileMatches(bakPath, previousData))
+                if (backupError == "" && !FileHasText(bakPath, previousText))
                 {
                     backupError = "SaveGroups: backup payload mismatch; continuing promotion.";
                 }
@@ -5209,6 +5280,10 @@ class LFPG_GroupManager
                     LFPG_Log.Error(backupError);
                 else
                 {
+                    if (backupSlot == 2)
+                        m_VerifiedBak2Text = previousText;
+                    else
+                        m_VerifiedBak1Text = previousText;
                     m_LastBackupSlot = backupSlot;
                     WriteBackupSlotMarker(backupSlot);
                 }
@@ -5241,16 +5316,25 @@ class LFPG_GroupManager
         }
 
         // CopyFile success alone is not proof of a complete destination.
-        if (!GroupsFileMatches(finalPath, fileData))
+        if (!FileHasText(finalPath, tmpText))
         {
             return SaveFailed("SaveGroups: final payload mismatch. Verified tmp retained; save will retry.");
         }
+        m_VerifiedFinalText = tmpText;
 
         m_HasVerifiedGroupsTmp = false;
         // 5. Limpiar tmp solo tras una rotacion completa.
         if (FileExist(tmpPath))
         {
             DeleteFile(tmpPath);
+        }
+        if (m_PerfLog)
+        {
+            m_SavePerfParts = " bytes=" + tmpText.Length().ToString();
+            m_SavePerfParts = m_SavePerfParts + " check_ticks=" + checkTicks.ToString();
+            m_SavePerfParts = m_SavePerfParts + " write_ticks=" + writeTicks.ToString();
+            m_SavePerfParts = m_SavePerfParts + " verify_ticks=" + verifyTicks.ToString();
+            m_SavePerfParts = m_SavePerfParts + " copy_ticks=" + TickCount(partStart).ToString();
         }
         // Bounded to one retry: final now matches pendingData even if removing
         // tmp failed, so the next call writes the current in-memory state.
