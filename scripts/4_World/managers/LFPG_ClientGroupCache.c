@@ -46,6 +46,8 @@ class LFPG_ClientGroupCache
 
     // FIX 4: Build radius sincronizado desde server
     static float s_BuildRadiusSq;
+    // Build radius from the placement rules, used while there is no group.
+    protected static float s_RulesRadiusSq;
 
     // Config flags sincronizados
     static bool s_EnablePlots;
@@ -73,6 +75,8 @@ class LFPG_ClientGroupCache
         s_FurnitureExcludedTypes = new array<string>;
         s_NoBaseRequiredTypes = new array<string>;
         s_UnrestrictedTypes = new array<string>;
+        // Clear() seeds the build radius from this value.
+        s_RulesRadiusSq = 5625.0;
         Clear();
     }
 
@@ -91,7 +95,10 @@ class LFPG_ClientGroupCache
         s_FlagPosition = vector.Zero;
         s_FlagRaiseProgress = 0.0;
         s_HasGroup = false;
-        s_BuildRadiusSq = 5625.0;
+        // Clear() also runs without Init(): the static is 0 then, keep the default.
+        s_BuildRadiusSq = s_RulesRadiusSq;
+        if (s_BuildRadiusSq <= 0.0)
+            s_BuildRadiusSq = 5625.0;
         s_EnablePlots = true;
         s_EnableGreenhouseAsPlot = false;
         // FIX M-24: invalidar cache del handle
@@ -616,6 +623,20 @@ class LFPG_ClientGroupCache
         if (endMarker != LFPG_PLACEMENT_RULES_END)
             return;
         ReadNotificationMode(ctx);
+        // Optional suffix: an older server ends here.
+        float rulesRadiusSq = 0.0;
+        if (!ctx.Read(rulesRadiusSq))
+            rulesRadiusSq = 0.0;
+        if (rulesRadiusSq > 0.0)
+        {
+            s_RulesRadiusSq = rulesRadiusSq;
+            // With a group the group messages own s_BuildRadiusSq.
+            if (!s_HasGroup)
+            {
+                s_BuildRadiusSq = s_RulesRadiusSq;
+                s_LastNearOtherValid = false;
+            }
+        }
         s_FurnitureExcludedTypes = received;
         s_NoBaseRequiredTypes = noBaseTypes;
         s_UnrestrictedTypes = unrestrictedTypes;
