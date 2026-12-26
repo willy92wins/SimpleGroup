@@ -2976,7 +2976,9 @@ class LFPG_GroupManager
                 newLeaderMember.m_IsAdmin = false;
         }
         group.m_LeaderUID = newLeaderUID;
-        MarkDirty();
+        // Como el resto de cambios de miembros: un guardado por segundo (SG-25),
+        // no esperar al tick de validacion (hasta m_ValidationTickSeconds).
+        RequestSave();
 
         SendGroupSyncUpdateToMembers(group, LFPG_SYNC_LEADER_CHANGED);
         if (m_EventLog)
@@ -3601,7 +3603,9 @@ class LFPG_GroupManager
         group.m_GroupName = newName;
         m_GroupNames.Set(GroupNameKey(newName), true);
 
-        MarkDirty();
+        // El renombrado se guarda en el siguiente guardado agrupado (SG-25),
+        // no al tick de validacion (hasta m_ValidationTickSeconds).
+        RequestSave();
 
         SendNameResult(sender, flag, LFPG_NAME_OK);
         // Notificar a todos con sync completo (nombre cambio)
