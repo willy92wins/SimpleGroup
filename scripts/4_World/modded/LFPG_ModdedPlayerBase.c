@@ -29,6 +29,42 @@ modded class PlayerBase
     #ifdef SERVER
     int m_LFPG_SyncGeneration;
 
+    // Null until the first AFK check, and always when the penalty is off.
+    ref LFPG_AfkState m_LFPG_Afk;
+    float m_LFPG_AfkElapsed;
+
+    // The penalty multiplies all the food and water used in the tick, whatever
+    // took it: metabolism, cold, heat, fever or a modifier from another mod.
+    override void OnScheduledTick(float deltaTime)
+    {
+        if (m_LFPG_Afk && m_LFPG_Afk.m_Penalized)
+        {
+            m_LFPG_Afk.m_DigestedEnergy = 0;
+            m_LFPG_Afk.m_DigestedWater = 0;
+            float energy = GetStatEnergy().Get();
+            float water = GetStatWater().Get();
+            super.OnScheduledTick(deltaTime);
+            float usedEnergy = energy + m_LFPG_Afk.m_DigestedEnergy - GetStatEnergy().Get();
+            float usedWater = water + m_LFPG_Afk.m_DigestedWater - GetStatWater().Get();
+            if (usedEnergy > 0)
+                GetStatEnergy().Add(-usedEnergy * m_LFPG_Afk.m_ExtraFactor);
+            if (usedWater > 0)
+                GetStatWater().Add(-usedWater * m_LFPG_Afk.m_ExtraFactor);
+        }
+        else
+        {
+            super.OnScheduledTick(deltaTime);
+        }
+
+        m_LFPG_AfkElapsed = m_LFPG_AfkElapsed + deltaTime;
+        if (m_LFPG_AfkElapsed < LFPG_AFK_CHECK_SEC)
+            return;
+        float elapsed = m_LFPG_AfkElapsed;
+        m_LFPG_AfkElapsed = 0;
+        if (IsPlayerSelected() && IsAlive())
+            LFPG_AfkGuard.Check(this, elapsed);
+    }
+
     // Vanilla stores the ladder's exit point for a character saved on a ladder
     // and moves the character there on load, which would undo a logout
     // expulsion. That exit is next to the ladder, so a saved position further

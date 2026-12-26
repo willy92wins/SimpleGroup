@@ -42,7 +42,9 @@
 // v15 -> v16: one radius, m_BuildRadiusMeters (default 75, was 30): where the group may build (furniture and
 //            constructions) and where nobody else may. New flags keep twice that
 //            distance. m_TerritoryRadiusMeters is still read but unused.
-const int LFPG_CONFIG_VERSION = 16;
+// v16 -> v17: AFK penalty (m_AfkMinutes, m_AfkConsumptionMultiplier,
+//            m_AfkRecoverMinutes). On by default: 10 minutes, x2, 5 minutes. 0 minutes: off.
+const int LFPG_CONFIG_VERSION = 17;
 
 // Decode a quoted JSON key with the engine, including escaped key names.
 class LFPG_ConfigKeyToken
@@ -73,6 +75,14 @@ class LFPG_TerritoryConfig
     // Logging out within this distance (XZ) of another group's raised flag saves
     // the character outside of it (v15). 0 disables it.
     int m_LogoutExpelRadiusMeters;
+
+    // --- AFK (v17) ---
+    // Minutes without playing before the penalty starts. 0 disables it.
+    int m_AfkMinutes;
+    // Food and water use while penalized, over the total of all modifiers.
+    float m_AfkConsumptionMultiplier;
+    // Minutes of playing needed to remove the penalty.
+    int m_AfkRecoverMinutes;
 
     // --- Invitacion ---
     int m_InviteDurationSeconds;
@@ -222,6 +232,9 @@ class LFPG_TerritoryConfig
         m_BuildRadiusMeters = 75;
         m_TerritoryRadiusMeters = 0;
         m_LogoutExpelRadiusMeters = 80;
+        m_AfkMinutes = 10;
+        m_AfkConsumptionMultiplier = 2.0;
+        m_AfkRecoverMinutes = 5;
         m_InviteDurationSeconds = 10;
         m_GroupNameMinLength = 3;
         m_GroupNameMaxLength = 24;
@@ -356,6 +369,12 @@ class LFPG_TerritoryConfig
             m_BuildRadiusMeters = 500;
         if (m_LogoutExpelRadiusMeters < 0)
             m_LogoutExpelRadiusMeters = 0;
+        if (m_AfkMinutes < 0)
+            m_AfkMinutes = 0;
+        if (m_AfkConsumptionMultiplier < 1.0)
+            m_AfkConsumptionMultiplier = 1.0;
+        if (m_AfkRecoverMinutes < 0)
+            m_AfkRecoverMinutes = 0;
         if (m_GroupNameMinLength < 1)
             m_GroupNameMinLength = 1;
         if (m_GroupNameMaxLength > 48)
@@ -999,6 +1018,13 @@ class LFPG_TerritoryConfig
                 // Absent v15 key: the logout expulsion is on at its default radius.
                 if (keys.Find("m_LogoutExpelRadiusMeters") < 0)
                     config.m_LogoutExpelRadiusMeters = defaults.m_LogoutExpelRadiusMeters;
+                // Absent v17 keys: the AFK penalty is on with its default values.
+                if (keys.Find("m_AfkMinutes") < 0)
+                    config.m_AfkMinutes = defaults.m_AfkMinutes;
+                if (keys.Find("m_AfkConsumptionMultiplier") < 0)
+                    config.m_AfkConsumptionMultiplier = defaults.m_AfkConsumptionMultiplier;
+                if (keys.Find("m_AfkRecoverMinutes") < 0)
+                    config.m_AfkRecoverMinutes = defaults.m_AfkRecoverMinutes;
                 // Absent v8 key: the plain T3, as before the option existed for new flags.
                 if (keys.Find("m_BatteryFlag") < 0)
                     config.m_BatteryFlag = defaults.m_BatteryFlag;
