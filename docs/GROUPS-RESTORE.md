@@ -17,6 +17,15 @@ La copia de seguridad debe incluir el directorio completo del guardado. Para un 
 4. Si todo coincide, el servidor copia los ficheros de grupos y vehículos sin borrar los originales. Verifica cada copia, deja `$profile:SimpleGroup/storage-migrated` y retira `migration.pending` del guardado. Busca `Imported matching groups and vehicle files` y `Loaded N groups from JSON.` en el log. La marca del perfil impide repetir la importación tras una rotación. Conserva esa marca al restaurar el perfil.
 5. Con banderas de propietario y datos ausentes, incompatibles o incompletos, el servidor protege los identificadores y deja los grupos en `READ ONLY`. No borres la marca para forzar otra importación. Con el servidor parado, conserva el directorio afectado y restaura una copia completa que corresponda a ese mundo. Si solo existe el perfil antiguo, comprueba los propietarios y recupera manualmente el conjunto correspondiente en un directorio limpio. Una copia que aún tiene `migration.pending` no es una copia completa.
 
+## Copia automática al actualizar el mod
+
+En el primer arranque de cada versión publicada (`LFPG_BUILD`), antes de leer o tocar nada, el mod copia a `$profile:SimpleGroup/backups/<fecha>_<hora>_build-<versión>/` los ficheros de grupos y vehículos del guardado, `unprotected_drops.json` y `config.json`. Relee cada copia para comprobar que es idéntica. El mod nunca borra ni vuelve a leer esas carpetas.
+
+- La versión ya copiada queda en `storage_N/SimpleGroup/last-build`. Si una copia falla, lo dice el log (`Update backup: INCOMPLETE`), el servidor arranca igual y se reintenta en el siguiente arranque.
+- Si `config.json` es de una versión anterior y su copia es correcta, se reescribe con los mismos valores y las opciones nuevas. Una clave que el mod no conoce solo queda en la copia. Si algo falla, el fichero se queda como estaba y las opciones nuevas se aplican solo en memoria.
+- No incluye las banderas, los muebles ni los coches, que viven en la persistencia de DayZ: para eso hace falta copiar `storage_N` entera con el servidor parado.
+- Al publicar un PBO hay que cambiar `LFPG_BUILD` en `LFPG_UpdateBackup.c`; sin eso no hay copia.
+
 ## Recuperar solo el fichero de grupos
 
 1. Para el servidor y guarda el directorio completo antes del cambio.

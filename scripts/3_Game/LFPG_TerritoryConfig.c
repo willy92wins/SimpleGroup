@@ -548,7 +548,7 @@ class LFPG_TerritoryConfig
 
         // The constructor supplies m_MinRefreshLifetime when the key is absent.
         // Keep an explicit admin value even when the file still declares v4 or older.
-        // Load deliberately leaves existing config files unchanged on disk.
+        // Load writes the result to disk only after a verified copy of the file.
 
         m_ConfigVersion = LFPG_CONFIG_VERSION;
     }
@@ -893,6 +893,37 @@ class LFPG_TerritoryConfig
         return hasRoot && depth == 0 && !inString;
     }
 
+    // Writes the merged config through a .tmp that is read back first. Any
+    // failure puts the administrator's file back from its copy. The values are
+    // the ones in the file, before the clamps of ComputeDerivedValues.
+    protected static void WriteUpgraded(string filePath, string copyPath, LFPG_TerritoryConfig config)
+    {
+        string tmpPath = filePath + ".tmp";
+        string error = "";
+        string written = "";
+        string expected = "";
+        string actual = "";
+        LFPG_TerritoryConfig check = new LFPG_TerritoryConfig();
+        bool ok = JsonFileLoader<LFPG_TerritoryConfig>.SaveFile(tmpPath, config, error);
+        ok = ok && LFPG_GroupsStorage.ReadText(tmpPath, written);
+        ok = ok && JsonFileLoader<LFPG_TerritoryConfig>.LoadData(written, check, error);
+        ok = ok && JsonFileLoader<LFPG_TerritoryConfig>.MakeData(config, expected, error, false);
+        ok = ok && JsonFileLoader<LFPG_TerritoryConfig>.MakeData(check, actual, error, false);
+        ok = ok && expected != "" && expected == actual;
+        if (ok && (!CopyFile(tmpPath, filePath) || !LFPG_GroupsStorage.FilesEqual(tmpPath, filePath)))
+        {
+            ok = false;
+            if (!CopyFile(copyPath, filePath) || !LFPG_GroupsStorage.FilesEqual(copyPath, filePath))
+                LFPG_Log.Error("Config: config.json may be damaged. Restore it from " + copyPath);
+        }
+        if (FileExist(tmpPath))
+            DeleteFile(tmpPath);
+        if (ok)
+            LFPG_Log.Info("Config: config.json updated to version " + LFPG_CONFIG_VERSION.ToString() + ". Previous file: " + copyPath);
+        else
+            LFPG_Log.Error("Config: config.json not updated on disk; the new options apply in memory only. " + error);
+    }
+
     static LFPG_TerritoryConfig Load()
     {
         LFPG_TerritoryConfig config;
@@ -922,7 +953,8 @@ class LFPG_TerritoryConfig
 
             // Omitted lists use constructor defaults in every config version.
             array<string> keys;
-            if (FindTopLevelKeys(raw, keys))
+            bool keysKnown = FindTopLevelKeys(raw, keys);
+            if (keysKnown)
             {
                 LFPG_TerritoryConfig defaults = new LFPG_TerritoryConfig();
                 if (keys.Find("m_FurnitureExcludedTypes") < 0)
@@ -1005,8 +1037,13 @@ class LFPG_TerritoryConfig
                 migMsg = migMsg + "), merging new defaults.";
                 LFPG_Log.Info(migMsg);
                 config.MergeNewDefaults();
-                // Apply new defaults in memory. Never truncate an existing
-                // admin config during startup just to persist a version bump.
+                // The file is only rewritten after a verified copy of it. If the
+                // keys could not be inspected, the new values stay in memory.
+                string configCopy;
+                if (LFPG_UpdateBackup.BackupConfig(configCopy) && keysKnown)
+                    WriteUpgraded(filePath, configCopy, config);
+                else
+                    LFPG_Log.Error("Config: config.json not updated on disk; the new options apply in memory only.");
             }
 
             string loadMsg = "Config loaded from: ";
