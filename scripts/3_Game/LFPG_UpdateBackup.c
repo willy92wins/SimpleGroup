@@ -8,7 +8,7 @@
 // ============================================================================
 
 // Bump it in every published PBO: a different value is what triggers the copy.
-const string LFPG_BUILD = "20261226-d";
+const string LFPG_BUILD = "20261228";
 
 class LFPG_UpdateBackup
 {
